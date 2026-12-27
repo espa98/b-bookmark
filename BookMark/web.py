@@ -13,11 +13,12 @@ from pathlib import Path
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, TimestampSigner
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import auth
 import collector
 import feeds
 import ports
@@ -27,6 +28,8 @@ STATIC = Path(__file__).parent / 'static'
 MAX_BODY = 16384
 # 운영자 로그인이 유지되는 시간(초)
 SESSION_SECONDS = 12 * 3600
+# 블로거 로그인이 유지되는 시간(초)
+USER_SECONDS = 30 * 86400
 BOTS = re.compile(r'bot|crawl|spider|slurp|preview|curl|python|wget|headless', re.I)
 ATOM = 'http://www.w3.org/2005/Atom'
 ET.register_namespace('atom', ATOM)
@@ -132,12 +135,15 @@ def create_app():
         raise SystemExit('ADMIN_PASSWORD는 12자 이상으로 정해 주세요.')
     # SESSION_SECRET이 없으면 켤 때마다 새 열쇠를 쓴다. 비밀번호를 바꾸면 언제나 모두 로그아웃된다.
     secret = os.getenv('SESSION_SECRET', '')
-    if password and not secret and os.getenv('VERCEL'):
-        raise SystemExit('Vercel에서 운영자 로그인을 쓰려면 SESSION_SECRET을 정해 주세요.')
+    if (password or auth.configured()) and not secret and os.getenv('VERCEL'):
+        raise SystemExit('Vercel에서 로그인을 쓰려면 SESSION_SECRET을 정해 주세요.')
     if secret and len(secret) < 32:
         raise SystemExit('SESSION_SECRET은 32자 이상의 무작위 글자로 정해 주세요.')
     signer = TimestampSigner(hmac.new(secret.encode() or os.urandom(32), password.encode(), 'sha256').digest())
     slots = threading.BoundedSemaphore(4)
+    # 블로거 로그인 쿠키. 운영자 쿠키와 섞이지 않게 다른 열쇠로 서명한다.
+    user_key = hmac.new(secret.encode() or os.urandom(32), b'user', 'sha256').digest()
+    user_signer = TimestampSigner(user_key)
 
     def client(request):
         # 앞단 서버가 접속 주소를 다른 헤더로 알려주는 곳(Railway는 X-Real-IP)에서만 정한다.
@@ -222,13 +228,89 @@ def create_app():
         # 사이트 전체에 적용되려면 맨 위 주소에서 내려줘야 한다.
         return FileResponse(STATIC / 'sw.js')
 
+    def offered(provider: str):
+        if provider not in auth.configured():
+            raise HTTPException(404)
+
+    def site(request):
+        return (os.getenv('PUBLIC_URL') or str(request.base_url)).rstrip('/')
+
+    @app.api_route('/login/{provider}', methods=read_only, dependencies=[Depends(offered)])
+    def login_start(provider: str, request: Request):
+        url, state = auth.start(provider, f'{site(request)}/login/{provider}/callback')
+        res = RedirectResponse(url, 302)
+        # 로그인한 곳에서 돌아올 때도 보내야 하므로 Lax로 둔다.
+        res.set_cookie('login_state', state, max_age=600, httponly=True, secure=behind_proxy, samesite='Lax')
+        return res
+
+    def user(request):
+        try:
+            return user_signer.unsign(request.cookies.get('user', ''), max_age=USER_SECONDS).decode()
+        except BadSignature:
+            return None
+
+    @app.api_route('/login/{provider}/callback', methods=read_only, dependencies=[Depends(offered)])
+    def login_callback(provider: str, request: Request, code: str = '', state: str = ''):
+        sent = request.cookies.get('login_state', '')
+        if not sent or not hmac.compare_digest(sent.encode(), state.encode()):
+            return RedirectResponse('/?login=failed', 302)
+        try:
+            who = auth.identify(provider, code, state, f'{site(request)}/login/{provider}/callback')
+        except (OSError, ValueError, KeyError, TypeError):
+            return RedirectResponse('/?login=failed', 302)
+        res = RedirectResponse('/?tab=blogs', 302)
+        res.set_cookie('user', user_signer.sign(who).decode(), max_age=USER_SECONDS,
+                       httponly=True, secure=behind_proxy, samesite='Lax')
+        return res
+
+    @app.api_route('/api/me', methods=read_only)
+    def me(request: Request):
+        who = user(request)
+        return {'user': who and who.split(':')[0], 'providers': auth.configured(),
+                'blogs': store.owned(who) if who else []}
+
+    def member(request: Request):
+        if not (who := user(request)):
+            raise HTTPException(401)
+        return who
+
+    def allow_claim(request):
+        if not store.allow('claim', client(request), 20, 3600):
+            raise feeds.FeedError('확인 횟수가 많아요. 한 시간 뒤에 다시 시도해 주세요.')
+
+    @app.post('/api/user/logout', dependencies=[Depends(body)])
+    def user_logout():
+        res = Response(status_code=204)
+        res.delete_cookie('user', httponly=True, secure=behind_proxy, samesite='Lax')
+        return res
+
+    @app.post('/api/my/claim')
+    def claim(request: Request, who: str = Depends(member), data: dict = Depends(body)):
+        allow_claim(request)
+        found = read(data.get('url'))
+        with store.connect() as db:
+            blog = store.existing(db, found)
+        if not blog:
+            raise feeds.FeedError('아직 등록하지 않은 블로그예요. 먼저 블로그를 등록해 주세요.')
+        return {'id': blog['id'], 'name': blog['name'], 'phrase': auth.phrase(user_key, who, blog['id'])}
+
+    @app.post('/api/my/{blog_id:int}/verify', dependencies=[Depends(body)])
+    def verify(blog_id: int, request: Request, who: str = Depends(member)):
+        allow_claim(request)
+        if not (blog := store.settings(blog_id)):
+            raise HTTPException(404)
+        if auth.phrase(user_key, who, blog_id).encode() not in read(blog['feed']).page.raw:
+            raise feeds.FeedError('블로그 새 글에서 확인 문구를 찾지 못했어요. 글을 발행한 뒤 잠시 후 다시 눌러 주세요.')
+        store.own(blog_id, who)
+        return Response(status_code=204)
+
     @app.api_route('/api/feed', methods=read_only)
     def feed():
         return {'posts': store.posts(500), 'blogs': store.blogs()}
 
     @app.api_route('/rss.xml', methods=read_only)
     def feed_xml(request: Request, board: str = ''):
-        base = (os.getenv('PUBLIC_URL') or str(request.base_url)).rstrip('/')
+        base = site(request)
         if board and board not in store.BOARDS:
             raise HTTPException(404)
         content = rss(store.posts(50, board), base, board)
@@ -302,6 +384,24 @@ def create_app():
         mode, terms, board = rule(data)
         store.update(blog_id, read(blog['feed']), mode, terms, board)
         return {'name': blog['name']}
+
+    def my_blog(blog_id: int, who: str = Depends(member)):
+        if not store.owns(blog_id, who):
+            raise HTTPException(403)
+        return store.settings(blog_id)
+
+    @app.post('/api/my/{blog_id:int}/preview')
+    def my_preview(blog: dict = Depends(my_blog), data: dict = Depends(body)):
+        return manage_preview(blog, data)
+
+    @app.post('/api/my/{blog_id:int}')
+    def my_save(blog_id: int, blog: dict = Depends(my_blog), data: dict = Depends(body)):
+        return manage_save(blog_id, blog, data)
+
+    @app.post('/api/my/{blog_id:int}/delete', dependencies=[Depends(my_blog), Depends(body)])
+    def my_delete(blog_id: int):
+        store.remove(blog_id)
+        return Response(status_code=204)
 
     @app.post('/api/click')
     def click(request: Request, data: dict = Depends(body)):

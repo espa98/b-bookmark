@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS blogs(
   mode TEXT NOT NULL CHECK(mode IN ('all','category','keyword')), terms TEXT NOT NULL,
   checked BIGINT NOT NULL, next_check BIGINT NOT NULL, fails INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '', etag TEXT NOT NULL DEFAULT '', modified TEXT NOT NULL DEFAULT '',
-  board TEXT NOT NULL DEFAULT '');
+  board TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS blog_keys(
   key TEXT PRIMARY KEY, blog BIGINT NOT NULL REFERENCES blogs(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS posts(
@@ -103,6 +103,10 @@ def init():
             # Supabase의 공개 API로는 읽지도 지우지도 못하게 RLS를 켜고 정책은 두지 않는다.
             for table in TABLES:
                 db.execute(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY')
+        # 예전에 만든 blogs에는 주인 칸이 없다. 늘 ALTER하면 켤 때마다 테이블이 잠기므로 없을 때만 더한다.
+        if not db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                          "AND table_name='blogs' AND column_name='owner'").fetchone():
+            db.execute("ALTER TABLE blogs ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
 
 
 def today():
@@ -220,6 +224,28 @@ def settings(blog_id):
         posts = [feeds.Post(p['link'], p['title'], p['summary'], p['published'], json.loads(p['categories']))
                  for p in db.execute('SELECT * FROM posts WHERE blog=%s AND categories IS NOT NULL', (blog_id,))]
     return {**dict(row), 'terms': feeds.rules(json.loads(row['terms']), row['board']), 'posts': posts}
+
+
+def own(blog_id, who):
+    """블로그에 글을 올릴 수 있는 사람이 주인이므로, 새로 확인된 사람으로 바꾼다."""
+    with connect() as db:
+        db.execute('UPDATE blogs SET owner=%s WHERE id=%s', (who, blog_id))
+
+
+def owned(who):
+    with connect() as db:
+        return db.execute('SELECT id,name,home,status FROM blogs WHERE owner=%s ORDER BY id', (who,)).fetchall()
+
+
+def owns(blog_id, who):
+    with connect() as db:
+        return db.execute('SELECT 1 FROM blogs WHERE id=%s AND owner=%s', (blog_id, who)).fetchone() is not None
+
+
+def remove(blog_id):
+    """글쓴이가 스스로 내린다. 글과 클릭 기록도 함께 지워진다."""
+    with connect() as db:
+        db.execute('DELETE FROM blogs WHERE id=%s', (blog_id,))
 
 
 def approve(blog_id):

@@ -27,6 +27,20 @@
 
 블로그 탭의 **메뉴 수정** 단추로 등록한 블로그의 규칙을 고칠 수 있습니다. 서버를 켠 PC에서 `127.0.0.1`이나 `localhost`로 접속하면 바로 보이고, 그 밖에서는 `ADMIN_PASSWORD`를 정한 뒤 화면 맨 아래 **운영자 로그인**을 해야 보입니다. 고친 규칙에서 빠진 글은 지우지 않고 가려 두며, 다시 포함하면 돌아옵니다. 책 글이 3편 미만이라 확인 대기가 된 블로그는 같은 화면에서 올라갈 글을 보고 **승인** 단추로 공개합니다.
 
+## 블로거 로그인
+
+블로거는 구글·카카오·네이버로 로그인해 **내 블로그**에서 자기 블로그의 메뉴를 고치거나 내릴 수 있습니다. 주인 확인은 화면에 나온 확인 문구를 블로그 새 글에 올리면 RSS에서 확인합니다. 회원 번호만 받고 이름과 이메일은 받지 않습니다.
+
+열쇠를 넣은 곳의 로그인 단추만 보이고, 하나도 없으면 **내 블로그** 단추가 숨습니다. 각 개발자 화면에서 앱을 만들고 아래 주소를 리디렉션(Callback) 주소로 등록합니다. `서비스주소`는 `PUBLIC_URL`과 같아야 합니다.
+
+| 곳 | 개발자 화면 | 리디렉션 주소 | 환경 변수 |
+|---|---|---|---|
+| 구글 | [Google Cloud Console](https://console.cloud.google.com/apis/credentials)의 OAuth 클라이언트(웹) | `서비스주소/login/google/callback` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| 카카오 | [Kakao Developers](https://developers.kakao.com)에서 카카오 로그인 켜기 | `서비스주소/login/kakao/callback` | `KAKAO_CLIENT_ID`(REST API 키), `KAKAO_CLIENT_SECRET` |
+| 네이버 | [네이버 개발자센터](https://developers.naver.com/apps)의 네이버 로그인 | `서비스주소/login/naver/callback` | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
+
+Vercel에서는 `SESSION_SECRET`도 있어야 합니다. 네이버는 검수를 받기 전에는 앱에 등록한 테스트 계정만 로그인할 수 있습니다.
+
 ## 휴대전화와 앱 설치
 
 화면은 휴대전화, 태블릿, PC 폭에 맞춰 바뀝니다. Chrome이나 Edge의 주소창에 있는 설치 단추로 앱처럼 설치할 수 있고, 연결이 끊기면 마지막으로 받은 글을 보여줍니다. 설치와 오프라인 기능은 `localhost`, `127.0.0.1` 또는 HTTPS에서만 동작하므로, 휴대전화에서 쓰려면 HTTPS로 배포해야 합니다.
@@ -39,6 +53,7 @@
 | `ports.py` | 다른 프로그램과 겹치지 않게 포트 열기 |
 | `app.py` | Vercel 배포용 진입점(설정은 `vercel.json`) |
 | `web.py` | 화면, 등록, RSS, 클릭 집계 |
+| `auth.py` | 블로거 로그인(구글·카카오·네이버) |
 | `collector.py` | 30분마다 새 글 수집(큰 피드는 1시간, 실패하면 최대 하루까지 간격을 늘림) |
 | `feeds.py` | 블로그 주소에서 RSS 찾기, 읽기, 발췌, 책 글 고르기 |
 | `store.py` | 데이터 저장(Supabase PostgreSQL) |
@@ -62,7 +77,7 @@ docker start bookmark_testdb
 | `PUBLIC_URL` | RSS에 적을 서비스 주소 | 접속한 주소 |
 | `DATABASE_URL` | PostgreSQL 접속 주소(`.env` 파일에 넣어도 됨) | 없음(필수) |
 | `BEHIND_PROXY` | 앞에 HTTPS 서버를 둘 때 `1` | 꺼짐 |
-| `SESSION_SECRET` | 로그인 열쇠를 만드는 무작위 글자(32자 이상). Vercel에서 운영자 로그인을 쓰면 필수 | 켤 때마다 새로 |
+| `SESSION_SECRET` | 로그인 열쇠를 만드는 무작위 글자(32자 이상). Vercel에서 로그인을 쓰면 필수 | 켤 때마다 새로 |
 | `CRON_SECRET` | 예약 수집(`/api/collect`) 암호. 없으면 호출 거부 | 없음 |
 | `ADMIN_PASSWORD` | 운영자 비밀번호(12자 이상) | 없음(로그인 꺼짐) |
 | `CLIENT_IP_HEADER` | 앞단 서버가 접속 주소를 알려주는 헤더 | 없음 |

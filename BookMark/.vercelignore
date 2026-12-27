@@ -3,5 +3,6 @@
 data
 __pycache__
 test_bookmark.py
+test_login.py
 requirements-dev.txt
 start.cmd

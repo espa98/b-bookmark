@@ -21,6 +21,7 @@ const boards = {
   craft: ['창작체험', '책 관련 체험 행사 소식을 만나 보세요.', '아직 올라온 창작체험이 없어요. 첫 체험 소식이나 후기를 가져와 주세요.']
 }
 
+let account = {user: null, providers: [], blogs: []}
 let tab = 'posts', manage = null, data = null, failed = false, current = []
 let saved = {}
 try { saved = JSON.parse(localStorage.bookmarkSaved || '{}') } catch {}
@@ -39,6 +40,15 @@ function postRow(p, i) {
 const waitingList = posts => `<ul class="waiting">${posts.map(p => `<li><a target="_blank" rel="noopener" href="${esc(p.link)}">${esc(p.title)}</a></li>`).join('')}</ul>`
 function blogRow(b) {
   return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>${waitingList(b.waiting || [])}` : ''}</article>`
+}
+const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
+// 로그인 창의 내용. 로그인 전에는 쓸 수 있는 로그인 단추만 보여준다.
+function accountView(me) {
+  if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
+    ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
+    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
+    <button class="line" id="user-logout">로그아웃</button>`
+  return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
 }
 function render() {
   const q = $('#query').value.trim().toLowerCase()
@@ -70,6 +80,9 @@ async function refresh() {
     const button = $('#operator')
     button.hidden = !(m.status === 401 || mine?.session)
     button.textContent = mine ? '로그아웃' : '운영자 로그인'
+    const who = await fetch('/api/me').catch(() => ({}))
+    if (who.ok) account = {user: null, providers: [], blogs: [], ...await who.json()}
+    $('#account').hidden = !(account.user || account.providers.length)
   } catch { failed = true }
   render()
 }
@@ -97,6 +110,46 @@ function openLogin() {
 async function operatorClick() {
   if (!manage) return openLogin()
   try { await post('/api/logout', {}); await refresh() } catch (e) { $('#notice').textContent = e.message }
+}
+function openAccount() {
+  open('account-view')
+  $('#account-body').innerHTML = accountView(account)
+  const form = $('#claim')
+  if (!form) return
+  let found = null
+  form.onsubmit = e => {
+    e.preventDefault()
+    submit(form, '확인하는 중…', async () => {
+      if (!found) {
+        found = await post('/api/my/claim', {url: form.url.value})
+        // 단추의 원래 글자는 submit이 되돌리므로 끝난 뒤에 바꾼다.
+        $('#phrase').textContent = `${found.name}에 '${found.phrase}'를 제목이나 첫 줄에 넣은 글을 발행한 뒤 확인을 눌러 주세요. 확인되면 그 글은 지워도 돼요.`
+        setTimeout(() => form.querySelector('button').textContent = '글을 올렸어요. 확인')
+        return
+      }
+      await post(`/api/my/${found.id}/verify`, {})
+      await refresh(); openAccount()
+    })
+  }
+}
+async function removeMine(id, button) {
+  // 되돌릴 수 없으므로 한 번 더 눌러야 지운다.
+  if (!button.dataset.sure) {
+    button.dataset.sure = '1'
+    return button.textContent = '정말 내릴까요? 모은 글이 지워져요'
+  }
+  button.disabled = true
+  try {
+    await post(`/api/my/${id}/delete`, {})
+    await refresh(); openAccount()
+  } catch (e) { $('#status').textContent = e.message; button.disabled = false }
+}
+async function logout() {
+  try {
+    await post('/api/user/logout', {})
+    dialog.close()
+    await refresh()
+  } catch (e) { $('#status').textContent = e.message }
 }
 function countClick(link) {
   // 원본으로 바로 이동하고, 한 번 방문한 동안 글마다 한 번만 센다.
@@ -144,13 +197,13 @@ function openAdd(caption) {
     })
   }
 }
-async function openEdit(id, button) {
+async function openEdit(id, button, base = '/api/manage') {
   button.disabled = true; button.textContent = '읽는 중…'
   $('#notice').textContent = ''
   try {
-    const found = await post(`/api/manage/${id}/preview`, {})
-    openPick(found, found.board, id)
-  } catch (e) { $('#notice').textContent = e.message }
+    const found = await post(`${base}/${id}/preview`, {})
+    openPick(found, found.board, id, base)
+  } catch (e) { $('#notice').textContent = e.message; if (dialog.open) $('#status').textContent = e.message }
   button.disabled = false; button.textContent = '메뉴 수정'
 }
 async function approve(id, button) {
@@ -163,7 +216,7 @@ async function approve(id, button) {
   } catch (e) { $('#notice').textContent = e.message }
   button.disabled = false; button.textContent = '승인'
 }
-function openPick(found, board, editing) {
+function openPick(found, board, editing, base) {
   open('pick')
   const form = $('#register')
   $('#content h2').textContent = editing ? found.name + ' 메뉴 수정' : found.name
@@ -225,7 +278,7 @@ function openPick(found, board, editing) {
     e.preventDefault()
     if (!form.mode.value) return $('#status').textContent = '어떤 글을 올릴지 골라 주세요.'
     if (editing) return submit(form, '저장하는 중…', async () => {
-      const r = await post(`/api/manage/${editing}`, {mode: form.mode.value, terms: terms(), board: form.board.value})
+      const r = await post(`${base}/${editing}`, {mode: form.mode.value, terms: terms(), board: form.board.value})
       if (form.isConnected) dialog.close()
       $('#notice').textContent = `${r.name} 블로그의 메뉴를 고쳤어요.`
       await refresh()
@@ -249,6 +302,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('nav').classList.contains('open')) { toggleMenu(false); $('.burger').focus() }
 })
 function select(name) { tab = name; $('#query').value = ''; render() }
+// 로그인한 곳에서 돌아왔을 때.
+function arrive(search) {
+  const query = new URLSearchParams(search)
+  if (query.get('login') === 'failed') $('#notice').textContent = '로그인하지 못했어요. 다시 시도해 주세요.'
+  if (query.get('tab') !== 'blogs') return
+  select('blogs')
+  openAccount()
+}
 
 document.addEventListener('click', e => {
   const link = e.target.closest('[data-post]')
@@ -261,7 +322,11 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) dialog.close()
   if (b.dataset.edit) openEdit(b.dataset.edit, b)
   if (b.dataset.approve) approve(b.dataset.approve, b)
+  if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
+  if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
   if (b.id === 'operator') operatorClick()
+  if (b.id === 'user-logout') logout()
+  if (b.id === 'account') openAccount()
   if (b.dataset.tab) { select(b.dataset.tab); $('.tools').scrollIntoView({behavior: 'smooth'}) }
   if (b.dataset.save !== undefined) {
     const p = current[b.dataset.save]
@@ -278,5 +343,11 @@ document.addEventListener('auxclick', e => {
   if (link) countClick(link.getAttribute('href'))
 })
 $('#query').addEventListener('input', render)
-render(); refresh(); setInterval(refresh, 180000)
+render(); setInterval(refresh, 180000)
+// 로그인 상태를 받은 뒤에 내 블로그 창을 연다.
+refresh().then(() => {
+  if (!location.search) return
+  arrive(location.search)
+  history.replaceState(null, '', '/')
+})
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js')
