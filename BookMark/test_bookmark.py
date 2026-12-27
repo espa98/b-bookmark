@@ -665,6 +665,21 @@ class SiteTests(unittest.TestCase):
     def test_start_script_does_not_use_deleted_prototype(self):
         self.assertNotIn('Codex', (Path(__file__).parent / 'start.cmd').read_text(encoding='utf-8'))
 
+    def test_privacy_notice_and_removal_contact(self):
+        html = self.web.get('/').text
+        self.assertIn('data-pop="privacy"', html)
+        notice = html.split('<template id="privacy">')[1].split('</template>')[0]
+        for words in ('href="mailto:espa98@gmail.com"', '수집 제외', 'IP 주소', '본인 확인'):
+            self.assertIn(words, notice)
+
+    def test_scheduled_call_removes_expired_visitor_records(self):
+        self.web.post('/api/preview', json={'url': URL})
+        later = time.time() + 2 * 86400
+        with patch.dict(os.environ, CRON_SECRET='s' * 32), patch('time.time', lambda: later):
+            self.web.get('/api/collect', headers={'Authorization': 'Bearer ' + 's' * 32})
+        with store.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) AS n FROM hits').fetchone()['n'], 0)
+
     def test_bad_requests(self):
         self.assertEqual(self.web.post('/api/blogs', content='{}', headers={'Content-Type': 'text/plain'}).status_code, 400)
         self.assertEqual(self.web.post('/api/preview', json=['x']).status_code, 400)

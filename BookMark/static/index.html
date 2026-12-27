@@ -26,7 +26,7 @@
 <p id="notice" role="status"></p>
 <div id="board" hidden><h2></h2><p></p><div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 가져오기" data-default="블로그 가져오기">블로그 가져오기</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS로 나누기</button></div></div>
 <section id="list"></section>
-<footer>BookMark · 글의 저작권은 각 블로그의 글쓴이에게 있습니다. <button id="operator" hidden></button></footer>
+<footer>BookMark · 글의 저작권은 각 블로그의 글쓴이에게 있습니다. <button data-pop="privacy">개인정보 안내 · 수집 제외 요청</button> <button id="operator" hidden></button></footer>
 </main>
 <dialog aria-labelledby="dialog-title"><button class="close" aria-label="닫기">✕</button><div id="content"></div><p id="status" role="alert"></p></dialog>
 
@@ -37,6 +37,12 @@
 <p>열심히 쓴 글을 읽는 사람이 없으면 다음 글을 쓰기가 점점 어려워져요. “어차피 아무도 안 볼 텐데”라는 생각에 블로그를 접는 사람이 조금이라도 줄었으면 해서 만들었어요.</p>
 <p>글의 주인은 언제나 글쓴이입니다. 본문은 저장하지 않고 제목과 짧은 발췌만 소개하며, 글을 누르면 원래 블로그로 바로 이동해요. 동서양의 모든 책에 대한 글을 환영합니다.</p>
 <p>어떤 글이 발견되는지 알기 위해 글마다 눌린 횟수만 세요. 누가 눌렀는지는 기록하지 않아요.</p></template>
+
+<template id="privacy"><h2 id="dialog-title">개인정보 안내 · 수집 제외 요청</h2>
+<p><b>블로그에서 가져오는 것</b><br>블로그 주소와 이름, 공개된 RSS의 글 제목, 짧은 발췌, 분류, 발행일이에요. 본문 전체는 저장하지 않아요.</p>
+<p><b>방문자 정보</b><br>글마다 눌린 횟수를 날짜별로 세고, 누가 눌렀는지는 기록하지 않아요. 남용을 막기 위해 IP 주소는 알아볼 수 없게 바꿔 길어도 하루만 두고 지워요. 저장한 글은 내 브라우저에만 남고, 쿠키는 운영자 로그인에만 써요.</p>
+<p><b>보관하는 곳</b><br>Supabase(서울)에 저장하고 Vercel에서 운영해요. 이 업체들의 접속 기록에는 IP 주소가 남을 수 있어요.</p>
+<p><b>수집 제외 요청</b><br><a href="mailto:espa98@gmail.com"><u>espa98@gmail.com</u></a>으로 블로그 주소를 알려 주세요. 본인 확인을 위해 안내해 드리는 문구를 블로그에 잠깐 올려 달라고 부탁드려요. 확인되면 블로그와 글 정보를 지우고, 다시 등록되지 않게 블로그 주소만 남겨 둬요.</p></template>
 
 <template id="rss"><h2 id="dialog-title">RSS 구독</h2>
 <p>최신 글 50편을 RSS 리더나 팀 채널에서 받아 보세요.</p>

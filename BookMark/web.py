@@ -314,6 +314,7 @@ def create_app():
         sent = request.headers.get('authorization', '')
         if not secret or not hmac.compare_digest(sent.encode(), f'Bearer {secret}'.encode()):
             raise HTTPException(401)
+        store.forget_expired()
         collector.collect(seconds=240)
         return Response(status_code=204)
 

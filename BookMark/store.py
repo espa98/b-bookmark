@@ -140,6 +140,12 @@ def allow(name, who, count, seconds):
         return True
 
 
+def forget_expired():
+    """기간이 지난 접속 기록을 지운다. 방문이 없어도 지워지도록 수집할 때 부른다."""
+    with connect() as db:
+        db.execute('DELETE FROM hits WHERE expires<=%s', (time.time(),))
+
+
 def blocked(db, feed):
     keys = feeds.blog_keys(feed.url, feed.home)
     return db.execute(f'SELECT 1 FROM blocks WHERE key IN ({_marks(keys)})', keys).fetchone() is not None
