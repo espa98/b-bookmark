@@ -46,7 +46,7 @@ const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
 function accountView(me) {
   if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
     ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
-    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
+    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p><p>아직 등록하지 않았다면 먼저 등록해 주세요. <button type="button" class="line" data-pop="add">블로그 등록</button></p><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     <button class="line" id="user-logout">로그아웃</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
 }

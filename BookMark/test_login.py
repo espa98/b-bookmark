@@ -215,6 +215,12 @@ setTimeout(() => { form.onsubmit({preventDefault() {}}); setTimeout(() => consol
 """)
         self.assertEqual(sent, [['/api/my/claim', '{"url":"a.kr"}'], ['/api/my/7/verify', '{}']])
 
+    def test_account_window_has_a_register_button(self):
+        html = self.browse("""
+console.log(JSON.stringify(page.accountView({user: 'google', providers: ['google'], blogs: []})))
+""")
+        self.assertRegex(html, r'<button[^>]*type="button"[^>]*data-pop="add"[^>]*>블로그 등록</button>')
+
     def test_logout_button(self):
         sent = self.browse("""
 const button = {id: 'user-logout', dataset: {}, classList: {contains: () => false}}
