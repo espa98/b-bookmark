@@ -132,7 +132,8 @@ dialog{width:100%;max-width:100%;max-height:92dvh;margin:auto 0 0;border-radius:
 }
 /* 손가락으로 누르는 화면: 누를 곳을 넓히고, 입력할 때 화면이 확대되지 않게 16px를 쓴다. */
 @media(pointer:coarse){
-.menu button{min-height:44px;min-width:36px}
+.menu button,.menu a{min-height:44px;min-width:36px}
+.menu a{display:inline-flex;align-items:center;justify-content:center}
 .menu{padding-top:0;padding-bottom:0}
 .save,.close{min-width:44px;min-height:44px}
 .solid,.line,.chips button{min-height:44px}
@@ -147,11 +148,19 @@ nav .solid{margin-left:auto}
 .menu{display:none}
 /* 햄버거 단추 아래 오른쪽에 띄우고, 너비는 가장 긴 글자에 맞춘다. */
 nav.open .menu{display:flex;flex-direction:column;align-items:stretch;gap:0;position:absolute;top:calc(100% - 6px);right:0;z-index:10;width:max-content;padding:4px 0;font-size:16px;background:#fffefa;border:1px solid #dedfd7;border-radius:12px;box-shadow:0 8px 24px #16271d26}
-nav.open .menu button{justify-content:flex-end;min-height:48px;padding:0 18px}
-nav.open .menu button+button{border-top:1px solid #efeee6}
+nav.open .menu button,nav.open .menu a{display:flex;align-items:center;justify-content:flex-end;min-height:48px;padding:0 18px}
+nav.open .menu>*+*{border-top:1px solid #efeee6}
 }
 
 .actions{flex-wrap:wrap}
 .actions button{white-space:nowrap}
 h1{word-break:keep-all}
 footer button{margin-left:10px;text-decoration:underline;font-size:13px}
+.menu a:hover{color:var(--green)}
+/* 소개 페이지 */
+.about{max-width:720px;word-break:keep-all;line-height:1.8}
+.about h1{margin:40px 0 12px}
+.about h2{margin:38px 0 8px}
+.about li{margin-bottom:6px}
+.about a:not(.brand,.solid){text-decoration:underline}
+.about .solid{display:inline-block}

@@ -14,7 +14,7 @@
 <body>
 <header><nav>
 <a class="brand" href="/"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M2 7Q10 5 17 11V32Q11 27 2 28ZM19 11Q25 5 34 7V28Q26 27 19 32Z"/><path class="ribbon" d="M24 5L30 3V20L27 17L24 20Z"/></svg>BookMark</a>
-<div class="menu" id="menu"><button data-tab="posts">피드</button><button data-tab="blogs">블로그</button><button data-tab="talk">북토크</button><button data-tab="author">작가만남</button><button data-tab="club">독서모임</button><button data-tab="curation">큐레이션</button><button data-tab="craft">창작체험</button><button data-pop="about">소개</button></div>
+<div class="menu" id="menu"><button data-tab="posts">피드</button><button data-tab="blogs">블로그</button><button data-tab="talk">북토크</button><button data-tab="author">작가만남</button><button data-tab="club">독서모임</button><button data-tab="curation">큐레이션</button><button data-tab="craft">창작체험</button><a href="/about" target="_blank" rel="noopener">소개</a></div>
 <button class="push solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 등록" data-default="블로그 등록">블로그 등록</span></button>
 <button class="burger" aria-label="메뉴" aria-controls="menu" aria-expanded="false"><span data-icon="menu"></span></button>
 </nav></header>
@@ -32,11 +32,6 @@
 
 <template id="login"><h2 id="dialog-title">운영자 로그인</h2>
 <form id="login-form" method="post"><label><input type="password" name="password" required maxlength="200" autocomplete="current-password" placeholder="운영자 비밀번호" aria-label="운영자 비밀번호"></label><button class="solid wide">로그인</button></form></template>
-
-<template id="about"><h2 id="dialog-title">BookMark를 만든 이유</h2>
-<p>열심히 쓴 글을 읽는 사람이 없으면 다음 글을 쓰기가 점점 어려워져요. “어차피 아무도 안 볼 텐데”라는 생각에 블로그를 접는 사람이 조금이라도 줄었으면 해서 만들었어요.</p>
-<p>글의 주인은 언제나 글쓴이입니다. 본문은 저장하지 않고 제목과 짧은 발췌만 소개하며, 글을 누르면 원래 블로그로 바로 이동해요. 동서양의 모든 책에 대한 글을 환영합니다.</p>
-<p>어떤 글이 발견되는지 알기 위해 글마다 눌린 횟수만 세요. 누가 눌렀는지는 기록하지 않아요.</p></template>
 
 <template id="privacy"><h2 id="dialog-title">개인정보 안내 · 수집 제외 요청</h2>
 <p><b>블로그에서 가져오는 것</b><br>블로그 주소와 이름, 공개된 RSS의 글 제목, 짧은 발췌, 분류, 발행일이에요. 본문 전체는 저장하지 않아요.</p>

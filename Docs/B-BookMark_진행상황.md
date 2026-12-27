@@ -11,7 +11,7 @@
 | 데이터베이스 | Supabase PostgreSQL, 서울 리전 |
 | 수집 | Vercel 예약 실행이 15분마다 `/api/collect` 호출(최대 15분쯤 늦을 수 있음) |
 | 웹 프레임워크 | FastAPI |
-| 테스트 | 67개 통과 |
+| 테스트 | 68개 통과 |
 | 앱 설치 | PWA. Android는 Chrome "앱 설치", iPhone은 Safari "홈 화면에 추가" |
 
 ```

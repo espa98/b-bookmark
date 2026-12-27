@@ -256,7 +256,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button')
   // 메뉴를 고르거나 바깥을 누르면 닫는다.
   if (b?.classList.contains('burger')) return toggleMenu(!$('nav').classList.contains('open'))
-  if (b || !e.target.closest('.menu')) toggleMenu(false)
+  if (b || !e.target.closest('.menu') || e.target.closest('a')) toggleMenu(false)
   if (!b) return
   if (b.classList.contains('close')) dialog.close()
   if (b.dataset.edit) openEdit(b.dataset.edit, b)

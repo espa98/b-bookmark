@@ -213,6 +213,10 @@ def create_app():
     def index():
         return FileResponse(STATIC / 'index.html')
 
+    @app.api_route('/about', methods=read_only)
+    def about():
+        return FileResponse(STATIC / 'about.html')
+
     @app.api_route('/sw.js', methods=read_only)
     def service_worker():
         # 사이트 전체에 적용되려면 맨 위 주소에서 내려줘야 한다.

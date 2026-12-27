@@ -680,6 +680,16 @@ class SiteTests(unittest.TestCase):
         with store.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) AS n FROM hits').fetchone()['n'], 0)
 
+    def test_about_is_its_own_page_in_a_new_window(self):
+        home = self.web.get('/').text
+        self.assertIn('<a href="/about" target="_blank" rel="noopener">소개</a>', home)
+        self.assertNotIn('<template id="about">', home)
+        res = self.web.get('/about')
+        self.assertEqual((res.status_code, self.web.head('/about').status_code), (200, 200))
+        for words in ('<title>BookMark 소개', 'BookMark를 만든 이유', '이렇게 동작해요', '메뉴', '블로그 등록하기',
+                      '글쓴이와의 약속', 'href="mailto:espa98@gmail.com"', 'href="/"'):
+            self.assertIn(words, res.text)
+
     def test_bad_requests(self):
         self.assertEqual(self.web.post('/api/blogs', content='{}', headers={'Content-Type': 'text/plain'}).status_code, 400)
         self.assertEqual(self.web.post('/api/preview', json=['x']).status_code, 400)
