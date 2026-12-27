@@ -680,9 +680,9 @@ class SiteTests(unittest.TestCase):
         with store.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) AS n FROM hits').fetchone()['n'], 0)
 
-    def test_about_is_its_own_page_in_a_new_window(self):
+    def test_about_menu_moves_to_its_own_page(self):
         home = self.web.get('/').text
-        self.assertIn('<a href="/about" target="_blank" rel="noopener">소개</a>', home)
+        self.assertIn('<a href="/about">소개</a>', home)
         self.assertNotIn('<template id="about">', home)
         res = self.web.get('/about')
         self.assertEqual((res.status_code, self.web.head('/about').status_code), (200, 200))
