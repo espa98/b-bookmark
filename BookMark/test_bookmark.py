@@ -680,6 +680,11 @@ class SiteTests(unittest.TestCase):
         with store.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) AS n FROM hits').fetchone()['n'], 0)
 
+    def test_about_page_has_the_same_logo_as_home(self):
+        brand = lambda path: self.web.get(path).text.split('<a class="brand" href="/">')[1].split('</a>')[0]
+        self.assertIn('<svg', brand('/about'))
+        self.assertEqual(brand('/about'), brand('/'))
+
     def test_about_menu_moves_to_its_own_page(self):
         home = self.web.get('/').text
         self.assertIn('<a href="/about">소개</a>', home)
