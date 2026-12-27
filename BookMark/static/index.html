@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fffefa">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<title>BookMark · 책 블로그 모음</title>
+<meta name="description" content="책을 읽고 쓴 한국 개인 블로그의 새 글을 한곳에 모아 보여드려요. 글은 각자의 블로그에서 읽어요.">
+<link rel="alternate" type="application/rss+xml" title="BookMark" href="/rss.xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header><nav>
+<a class="brand" href="/"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M2 7Q10 5 17 11V32Q11 27 2 28ZM19 11Q25 5 34 7V28Q26 27 19 32Z"/><path class="ribbon" d="M24 5L30 3V20L27 17L24 20Z"/></svg>BookMark</a>
+<div class="menu" id="menu"><button data-tab="posts">피드</button><button data-tab="blogs">블로그</button><button data-tab="talk">북토크</button><button data-tab="author">작가만남</button><button data-tab="club">독서모임</button><button data-tab="curation">큐레이션</button><button data-tab="craft">창작체험</button><button data-pop="about">소개</button></div>
+<button class="push solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 등록" data-default="블로그 등록">블로그 등록</span></button>
+<button class="burger" aria-label="메뉴" aria-controls="menu" aria-expanded="false"><span data-icon="menu"></span></button>
+</nav></header>
+<main>
+<section class="hero"><img src="/static/cat.svg" alt=""><h1>글은 각자의 블로그에,<br><em>발견은 여기서.</em></h1>
+<p id="intro">책을 읽고 쓴 개인 블로그의 글을 한곳에 모았어요.</p>
+<div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 등록" data-default="내 블로그 등록">내 블로그 등록</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS 구독</button></div></section>
+<div class="tools"><button data-tab="posts"><span data-icon="list"></span>최신 글</button><button data-tab="saved"><span data-icon="save"></span>저장한 글</button><label class="push search"><span data-icon="search"></span><input id="query" type="search" placeholder="글 제목, 블로그 검색" aria-label="글 제목, 블로그 검색"></label></div>
+<p id="notice" role="status"></p>
+<div id="board" hidden><h2></h2><p></p><div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 가져오기" data-default="블로그 가져오기">블로그 가져오기</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS로 나누기</button></div></div>
+<section id="list"></section>
+<footer>BookMark · 글의 저작권은 각 블로그의 글쓴이에게 있습니다. <button id="operator" hidden></button></footer>
+</main>
+<dialog aria-labelledby="dialog-title"><button class="close" aria-label="닫기">✕</button><div id="content"></div><p id="status" role="alert"></p></dialog>
+
+<template id="login"><h2 id="dialog-title">운영자 로그인</h2>
+<form id="login-form" method="post"><label><input type="password" name="password" required maxlength="200" autocomplete="current-password" placeholder="운영자 비밀번호" aria-label="운영자 비밀번호"></label><button class="solid wide">로그인</button></form></template>
+
+<template id="about"><h2 id="dialog-title">BookMark를 만든 이유</h2>
+<p>열심히 쓴 글을 읽는 사람이 없으면 다음 글을 쓰기가 점점 어려워져요. “어차피 아무도 안 볼 텐데”라는 생각에 블로그를 접는 사람이 조금이라도 줄었으면 해서 만들었어요.</p>
+<p>글의 주인은 언제나 글쓴이입니다. 본문은 저장하지 않고 제목과 짧은 발췌만 소개하며, 글을 누르면 원래 블로그로 바로 이동해요. 동서양의 모든 책에 대한 글을 환영합니다.</p>
+<p>어떤 글이 발견되는지 알기 위해 글마다 눌린 횟수만 세요. 누가 눌렀는지는 기록하지 않아요.</p></template>
+
+<template id="rss"><h2 id="dialog-title">RSS 구독</h2>
+<p>최신 글 50편을 RSS 리더나 팀 채널에서 받아 보세요.</p>
+<label><input id="rss-url" readonly aria-label="RSS 주소"></label><button class="solid wide" id="copy">주소 복사</button>
+<p><b>Slack</b><br>RSS 앱을 설치하고, 글을 받을 채널에 아래 내용을 입력하세요.<br><code id="slack"></code></p>
+<p><b>Discord</b><br>MonitoRSS 같은 RSS 봇을 서버에 추가하고 위 주소를 등록하세요.</p></template>
+
+<template id="add"><h2 id="dialog-title">내 블로그 등록</h2>
+<p>블로그 주소만 넣으면 RSS를 찾아드려요. 티스토리, velog, 네이버 블로그, 브런치, 개인 사이트 모두 괜찮아요.</p>
+<form id="find"><label><input name="url" required maxlength="2000" inputmode="url" autocomplete="url" placeholder="https://example.tistory.com" aria-label="블로그 주소"></label><button class="solid wide">블로그 확인</button></form></template>
+
+<template id="pick"><h2 id="dialog-title"></h2>
+<form id="register">
+<fieldset><legend>어떤 글을 올릴까요?</legend>
+<label class="choice"><input type="radio" name="mode" value="all"><span id="all-label"></span></label>
+<label id="all-menu" hidden>올릴 메뉴<select name="board"><option value="">책 글 (피드)</option></select></label>
+<label class="choice" id="by-category"><input type="radio" name="mode" value="category">분류별로 메뉴를 고를게요</label>
+<div id="categories" class="rules" hidden></div>
+<label class="choice"><input type="radio" name="mode" value="keyword">제목에 들어가는 말로 고를게요</label>
+<div id="words" class="rules" hidden></div>
+</fieldset>
+<div id="preview" aria-live="polite"></div>
+<label class="choice"><input type="checkbox" name="owner" required><span id="owner-label"></span></label>
+<button class="solid wide">등록하기</button></form></template>
+<script src="/static/app.js"></script>
+</body>
+</html>

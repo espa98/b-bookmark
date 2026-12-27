@@ -1,0 +1,282 @@
+const $ = s => document.querySelector(s)
+const icons = {
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  plus: 'M12 5v14M5 12h14',
+  rss: 'M4 5a15 15 0 0115 15M4 11a9 9 0 019 9M5 18a1 1 0 100 2 1 1 0 000-2',
+  save: 'M6 3h12a1 1 0 011 1v17l-7-5-7 5V4a1 1 0 011-1Z',
+  list: 'M3 5h3v3H3zM10 6h11M10 12h11M10 18h11M3 11h3v3H3zM3 17h3v3H3z',
+  search: 'M18 10a8 8 0 11-16 0 8 8 0 0116 0M16 16l6 6',
+  arrow: 'M6 18L18 6M7 6h11v11'
+}
+const icon = k => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`
+const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const date = t => new Date(t * 1000).toLocaleDateString('ko-KR')
+const dialog = $('dialog')
+// 키는 store.py의 BOARDS와 같아야 한다.
+const boards = {
+  talk: ['북토크', '작가와 독자가 책을 두고 나눈 이야기와 다가오는 북토크 소식을 만나 보세요.', '아직 올라온 북토크가 없어요. 첫 북토크 소식이나 후기를 가져와 주세요.'],
+  author: ['작가만남', '작가를 직접 만난 후기와 만남 일정을 만나 보세요.', '아직 올라온 작가만남이 없어요. 첫 만남 소식이나 후기를 가져와 주세요.'],
+  club: ['독서모임', '함께 읽는 사람들의 모임 기록과 모집 소식을 만나 보세요.', '아직 올라온 독서모임이 없어요. 첫 모임 소식이나 기록을 가져와 주세요.'],
+  curation: ['큐레이션', '주제를 정해 골라 담은 책 이야기를 만나 보세요.', '아직 올라온 큐레이션이 없어요. 첫 추천 목록을 가져와 주세요.'],
+  craft: ['창작체험', '책 관련 체험 행사 소식을 만나 보세요.', '아직 올라온 창작체험이 없어요. 첫 체험 소식이나 후기를 가져와 주세요.']
+}
+
+let tab = 'posts', manage = null, data = null, failed = false, current = []
+let saved = {}
+try { saved = JSON.parse(localStorage.bookmarkSaved || '{}') } catch {}
+
+document.querySelectorAll('[data-icon]').forEach(e => e.outerHTML = icon(e.dataset.icon))
+
+// 저장해 둔 예전 글에는 boards가 없을 수 있다.
+const menuTags = list => (list || []).filter(k => boards[k]).map(k => `<span class="tag">${boards[k][0]}</span>`).join('')
+function postRow(p, i) {
+  return `<article class="row"><a target="_blank" rel="noopener" data-post href="${esc(p.link)}">
+    <div class="meta"><span class="avatar" aria-hidden="true">${esc([...p.name][0] || '책')}</span>${esc(p.name)}<small>· ${date(p.published)}</small>${p.sponsored ? '<span class="tag">협찬 표시 있음</span>' : ''}${menuTags(p.boards)}</div>
+    <h2>${esc(p.title)}${icon('arrow')}</h2><p>${esc(p.summary)}</p></a>
+    <button data-save="${i}" class="save ${saved[p.link] ? 'saved' : ''}" aria-pressed="${!!saved[p.link]}" aria-label="글 저장">${icon('save')}</button></article>`
+}
+// 승인 대기 중인 블로그에서 올라갈 글을 확인하는 목록.
+const waitingList = posts => `<ul class="waiting">${posts.map(p => `<li><a target="_blank" rel="noopener" href="${esc(p.link)}">${esc(p.title)}</a></li>`).join('')}</ul>`
+function blogRow(b) {
+  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>${waitingList(b.waiting || [])}` : ''}</article>`
+}
+function render() {
+  const q = $('#query').value.trim().toLowerCase()
+  document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('on', e.dataset.tab === tab))
+  const board = boards[tab]
+  $('#board').hidden = !board
+  $('#intro').textContent = board ? `${board[0]} 글을 한곳에 모았어요.` : '책을 읽고 쓴 개인 블로그의 글을 한곳에 모았어요.'
+  document.querySelectorAll('[data-caption]').forEach(e => e.textContent = board ? e.dataset.caption.replace('{}', board[0]) : e.dataset.default)
+  if (board) { $('#board h2').textContent = board[0]; $('#board p').textContent = board[1] }
+  const source = tab === 'saved' ? Object.values(saved).reverse() : !data ? []
+    : board ? data.posts.filter(p => p.boards.includes(tab)) : tab === 'blogs' && manage ? manage : data[tab]
+  current = source.filter(p => [p.name, p.title, p.summary].join(' ').toLowerCase().includes(q))
+  const empty = tab !== 'saved' && !data ? (failed ? '글을 불러오지 못했어요. 잠시 후 다시 열어 주세요.' : '불러오는 중…')
+    : q ? '검색 결과가 없어요.'
+    : tab === 'saved' ? '글 오른쪽의 저장 단추를 누르면 이 브라우저에 저장돼요.'
+    : board ? board[2]
+    : '아직 등록된 블로그가 없어요. 첫 블로그를 등록해 주세요.'
+  $('#list').innerHTML = current.map(tab === 'blogs' ? blogRow : postRow).join('') || `<p class="empty">${empty}</p>`
+}
+async function refresh() {
+  try {
+    const r = await fetch('/api/feed')
+    if (!r.ok) throw Error()
+    data = await r.json(); failed = false
+    // 운영자가 아니면 401(로그인 가능) 또는 403이 오고, 그때는 수정 단추를 보이지 않는다.
+    const m = await fetch('/api/manage').catch(() => ({}))
+    const mine = m.ok ? await m.json() : null
+    manage = mine && mine.blogs
+    const button = $('#operator')
+    button.hidden = !(m.status === 401 || mine?.session)
+    button.textContent = mine ? '로그아웃' : '운영자 로그인'
+  } catch { failed = true }
+  render()
+}
+async function post(url, body) {
+  let r
+  try {
+    r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+  } catch { throw Error('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.') }
+  const result = await r.json().catch(() => ({}))
+  if (!r.ok) throw Error(result.error || '요청을 처리하지 못했어요.')
+  return result
+}
+function openLogin() {
+  open('login')
+  const form = $('#login-form')
+  form.onsubmit = e => {
+    e.preventDefault()
+    submit(form, '확인하는 중…', async () => {
+      await post('/api/login', {password: form.password.value})
+      dialog.close()
+      await refresh()
+    })
+  }
+}
+async function operatorClick() {
+  if (!manage) return openLogin()
+  try { await post('/api/logout', {}); await refresh() } catch (e) { $('#notice').textContent = e.message }
+}
+function countClick(link) {
+  // 원본으로 바로 이동하고, 한 번 방문한 동안 글마다 한 번만 센다.
+  const key = 'clicked:' + link
+  try { if (sessionStorage[key]) return; sessionStorage[key] = 1 } catch {}
+  fetch('/api/click', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({link})}).catch(() => {})
+}
+function open(name) {
+  $('#status').textContent = ''
+  $('#content').replaceChildren($('#' + name).content.cloneNode(true))
+  if (!dialog.open) dialog.showModal()
+}
+async function submit(form, busy, work) {
+  const button = form.querySelector('button:not([type])'), label = button.textContent
+  $('#status').textContent = ''
+  button.disabled = true; button.textContent = busy
+  try { await work() } catch (e) { if (form.isConnected) $('#status').textContent = e.message }
+  button.disabled = false; button.textContent = label
+}
+function openRss() {
+  const board = boards[tab] ? tab : ''
+  open('rss')
+  if (board) {
+    $('#content h2').textContent = boards[board][0] + ' RSS 구독'
+    $('#content p').textContent = boards[board][0] + ' 새 글을 RSS 리더나 팀 채널에서 받아 보세요.'
+  }
+  const url = location.origin + '/rss.xml' + (board ? '?board=' + board : '')
+  $('#rss-url').value = url
+  $('#slack').textContent = '/feed subscribe ' + url
+  $('#copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(url); $('#copy').textContent = '복사했어요' }
+    catch { $('#rss-url').select(); $('#status').textContent = '선택한 주소를 복사해 주세요.' }
+  }
+}
+function openAdd(caption) {
+  const board = boards[tab] ? tab : ''
+  open('add')
+  if (board) $('#content h2').textContent = caption
+  const form = $('#find')
+  form.onsubmit = e => {
+    e.preventDefault()
+    submit(form, 'RSS를 찾는 중…', async () => {
+      const found = await post('/api/preview', {url: form.url.value})
+      if (form.isConnected && dialog.open) openPick(found, board)
+    })
+  }
+}
+async function openEdit(id, button) {
+  button.disabled = true; button.textContent = '읽는 중…'
+  $('#notice').textContent = ''
+  try {
+    const found = await post(`/api/manage/${id}/preview`, {})
+    openPick(found, found.board, id)
+  } catch (e) { $('#notice').textContent = e.message }
+  button.disabled = false; button.textContent = '메뉴 수정'
+}
+async function approve(id, button) {
+  button.disabled = true; button.textContent = '승인하는 중…'
+  $('#notice').textContent = ''
+  try {
+    await post(`/api/manage/${id}/approve`, {})
+    $('#notice').textContent = '블로그를 승인했어요. 이제 글이 공개돼요.'
+    await refresh()
+  } catch (e) { $('#notice').textContent = e.message }
+  button.disabled = false; button.textContent = '승인'
+}
+function openPick(found, board, editing) {
+  open('pick')
+  const form = $('#register')
+  $('#content h2').textContent = editing ? found.name + ' 메뉴 수정' : found.name
+  const menus = Object.entries(boards).map(([key, [name]]) => [key, name])
+  menus.forEach(([key, name]) => form.board.add(new Option(name, key)))
+  form.board.value = board
+  const counts = {}
+  found.posts.forEach(p => p.categories.forEach(c => counts[c] = (counts[c] || 0) + 1))
+  const sorted = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 40)
+  // 저장해 둔 분류는 지금 글이 없어도 보여야 저장할 때 빠지지 않는다.
+  const kept = editing && found.mode === 'category' ? found.terms : []
+  const names = [...new Set([...sorted, ...kept.map(([t]) => t)])]
+  $('#by-category').hidden = !names.length
+  // '-'는 올리지 않음, 빈 값은 피드에만 올림.
+  const options = [['-', '올리지 않음'], ['', '피드만'], ...menus].map(([k, n]) => `<option value="${k}">${n}</option>`).join('')
+  $('#categories').innerHTML = names.map(c => `<label><span>${esc(c)} ${counts[c] || 0}</span><select data-term="${esc(c)}">${options}</select></label>`).join('')
+  $('#words').innerHTML = [['', '피드만'], ...menus].map(([k, n]) =>
+    `<label><span>${n}</span><input data-menu="${k}" maxlength="300" placeholder="${k ? n : '서평, 독후감'}" aria-label="${n}에 올릴 제목 단어. 쉼표로 구분"></label>`).join('')
+
+  if (editing) {
+    form.mode.value = found.mode
+    form.querySelectorAll('[data-term]').forEach(s => { const hit = kept.find(([t]) => t === s.dataset.term); if (hit) s.value = hit[1] })
+    if (found.mode === 'keyword') form.querySelectorAll('[data-menu]').forEach(i => i.value = found.terms.filter(([, m]) => m === i.dataset.menu).map(([t]) => t).join(', '))
+    form.owner.required = false
+    form.owner.closest('label').hidden = true
+    form.querySelector('button:not([type])').textContent = '저장하기'
+  }
+
+  const terms = () => form.mode.value === 'category'
+    ? [...form.querySelectorAll('[data-term]')].filter(s => s.value !== '-').map(s => [s.dataset.term, s.value])
+    : form.mode.value === 'keyword'
+      ? [...form.querySelectorAll('[data-menu]')].flatMap(i => i.value.split(',').map(w => w.trim()).filter(Boolean).map(w => [w, i.dataset.menu]))
+      : []
+  // 글이 올라갈 메뉴. 올라가지 않으면 null.
+  const targets = (p, list) => {
+    const mode = form.mode.value
+    if (mode === 'all') return [form.board.value].filter(Boolean)
+    const hit = list.filter(([t]) => mode === 'category' ? p.categories.includes(t) : p.title.toLowerCase().includes(t.toLowerCase()))
+    return hit.length ? [...new Set(hit.map(([, m]) => m).filter(Boolean))] : null
+  }
+  const update = () => {
+    const mode = form.mode.value, list = terms()
+    $('#all-menu').hidden = mode !== 'all'
+    $('#categories').hidden = mode !== 'category'
+    $('#words').hidden = mode !== 'keyword'
+    // 북토크처럼 모임이나 행사를 알리는 메뉴는 개인 블로그가 아니어도 된다.
+    const uses = mode === 'all' ? form.board.value : list.some(([, m]) => m)
+    $('#owner-label').textContent = `제가 운영하는 ${uses ? '' : '개인 '}블로그이고, 제목과 짧은 발췌를 소개하는 데 동의해요.`
+    $('#all-label').textContent = '모든 글을 올려요'
+    if (!mode) return $('#preview').replaceChildren()
+    const rows = found.posts.map(p => [p, targets(p, list)])
+    const n = rows.filter(([, t]) => t).length
+    $('#preview').innerHTML = `<b>${editing ? '' : '최근 '}글 ${found.posts.length}편 중 ${n}편이 올라가요.</b>${!editing && n < 3 ? ' 3편보다 적으면 운영자가 확인한 뒤 공개해요.' : ''}
+      <ul tabindex="0" aria-label="올라갈 글과 빠질 글">${rows.map(([p, t]) => t ? `<li><b>올림</b><span>${esc(p.title)} ${menuTags(t)}</span></li>` : `<li class="out"><b>빠짐</b><span>${esc(p.title)}</span></li>`).join('')}</ul>`
+  }
+  form.oninput = update
+  update()
+  form.onsubmit = e => {
+    e.preventDefault()
+    if (!form.mode.value) return $('#status').textContent = '어떤 글을 올릴지 골라 주세요.'
+    if (editing) return submit(form, '저장하는 중…', async () => {
+      const r = await post(`/api/manage/${editing}`, {mode: form.mode.value, terms: terms(), board: form.board.value})
+      if (form.isConnected) dialog.close()
+      $('#notice').textContent = `${r.name} 블로그의 메뉴를 고쳤어요.`
+      await refresh()
+    })
+    submit(form, '등록하는 중…', async () => {
+      const r = await post('/api/blogs', {feed: found.feed, mode: form.mode.value, terms: terms(), board: form.board.value, owner: form.owner.checked})
+      if (form.isConnected) dialog.close()
+      $('#notice').textContent = r.status === 'public' ? `${r.name} 블로그를 등록했어요. 이제 새 글이 자동으로 올라와요.`
+        : `${r.name} 블로그의 등록 신청을 받았어요. 운영자가 확인한 뒤 공개해요.`
+      const first = form.mode.value === 'all' ? form.board.value : terms().map(([, m]) => m).find(Boolean)
+      select(first || 'posts'); await refresh()
+    })
+  }
+}
+// 휴대전화 폭에서 햄버거 단추로 여닫는 메뉴.
+function toggleMenu(open) {
+  $('nav').classList.toggle('open', open)
+  $('.burger').setAttribute('aria-expanded', open)
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('nav').classList.contains('open')) { toggleMenu(false); $('.burger').focus() }
+})
+function select(name) { tab = name; $('#query').value = ''; render() }
+
+document.addEventListener('click', e => {
+  const link = e.target.closest('[data-post]')
+  if (link) return countClick(link.getAttribute('href'))
+  const b = e.target.closest('button')
+  // 메뉴를 고르거나 바깥을 누르면 닫는다.
+  if (b?.classList.contains('burger')) return toggleMenu(!$('nav').classList.contains('open'))
+  if (b || !e.target.closest('.menu')) toggleMenu(false)
+  if (!b) return
+  if (b.classList.contains('close')) dialog.close()
+  if (b.dataset.edit) openEdit(b.dataset.edit, b)
+  if (b.dataset.approve) approve(b.dataset.approve, b)
+  if (b.id === 'operator') operatorClick()
+  if (b.dataset.tab) { select(b.dataset.tab); $('.tools').scrollIntoView({behavior: 'smooth'}) }
+  if (b.dataset.save !== undefined) {
+    const p = current[b.dataset.save]
+    if (saved[p.link]) delete saved[p.link]; else saved[p.link] = p
+    try { localStorage.bookmarkSaved = JSON.stringify(saved) } catch {}
+    render()
+  }
+  if (b.dataset.pop === 'rss') openRss()
+  else if (b.dataset.pop === 'add') openAdd(b.textContent.trim())
+  else if (b.dataset.pop) open(b.dataset.pop)
+})
+document.addEventListener('auxclick', e => {
+  const link = e.button === 1 && e.target.closest('[data-post]')
+  if (link) countClick(link.getAttribute('href'))
+})
+$('#query').addEventListener('input', render)
+render(); refresh(); setInterval(refresh, 180000)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js')

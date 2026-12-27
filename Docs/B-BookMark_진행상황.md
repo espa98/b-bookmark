@@ -1,0 +1,96 @@
+# BookMark 진행 상황
+
+기준일 2026-12-27
+
+## 1. 지금 상태
+
+| 항목 | 내용 |
+|---|---|
+| 공개 주소 | https://b-bookmark.vercel.app (운영 중) |
+| 서버 | Vercel `espa99/b-bookmark`, 서울 지역(`icn1`) |
+| 데이터베이스 | Supabase PostgreSQL, 서울 리전 |
+| 수집 | Vercel 예약 실행이 15분마다 `/api/collect` 호출(최대 15분쯤 늦을 수 있음) |
+| 웹 프레임워크 | FastAPI |
+| 테스트 | 65개 통과 |
+| 앱 설치 | PWA. Android는 Chrome "앱 설치", iPhone은 Safari "홈 화면에 추가" |
+
+```
+휴대전화/PC ──> Vercel (FastAPI: web.py) ──> Supabase (PostgreSQL)
+                        ▲
+          15분마다 예약 실행 (/api/collect)
+```
+
+## 2. 진행한 일
+
+| 순서 | 한 일 | 비고 |
+|---|---|---|
+| 1 | 모바일 앱 방법 검토 | 이미 PWA라서 배포만 하면 설치 가능 |
+| 2 | Flask → FastAPI | waitress → uvicorn |
+| 3 | SQLite → Supabase | 모든 테이블에 RLS 적용, 공개 정책 없음 |
+| 4 | Vercel 지원 | `app.py`, `vercel.json` 추가. 횟수 제한은 DB로, 로그인 열쇠는 `SESSION_SECRET`으로 |
+| 5 | 배포 | 첫 배포 실패 뒤 `vercel.json`에 `framework: fastapi` 추가 |
+| 6 | 운영자 로그인 | `ADMIN_PASSWORD` 등록 |
+| 7 | 웹 화면 승인 | 확인 대기 블로그의 글 제목을 보고 승인 |
+| 8 | 예전 SQLite 데이터 이전 | 블로그 5곳, 글 28편, 클릭 1건을 **확인 대기**로 옮김(공개 사이트에 안 보임) |
+| 9 | 파일 정리 | 시제품 `Codex/`, 조사 폴더 `RSS-Check/`, 예전 SQLite 파일, 캐시, 배포 문서의 Linux·Railway 절차, 쓰지 않는 Docker 설정 파일 3개 삭제. 초대 후보 18곳은 `Docs/초대후보_블로그.txt`로 옮김 |
+
+## 3. 설정
+
+Vercel 운영(Production) 환경 변수입니다. 값은 Vercel 화면에서만 관리하고 문서나 채팅에 적지 않습니다.
+
+| 이름 | 용도 |
+|---|---|
+| `DATABASE_URL` | Supabase Transaction pooler 주소(포트 6543) |
+| `SESSION_SECRET` | 로그인 쿠키 서명 |
+| `CRON_SECRET` | 예약 수집 호출 확인 |
+| `ADMIN_PASSWORD` | 운영자 비밀번호(12자 이상, 짧으면 사이트가 열리지 않음) |
+| `PUBLIC_URL` | RSS에 적는 주소 |
+
+내 PC의 `.env`에는 `DATABASE_URL`(Session pooler, 포트 5432)이 있습니다. **운영과 같은 DB이므로 PC에서 한 작업은 공개 사이트에 바로 반영됩니다.**
+
+## 4. 자주 하는 작업
+
+모두 `D:\Vibe_Coding\B-BookMark\BookMark` 폴더에서 합니다.
+
+| 하려는 일 | 방법 |
+|---|---|
+| PC에서 실행 | `start.cmd` |
+| 테스트 (Docker는 테스트 DB와 백업에만 씀) | `docker start bookmark_testdb` 뒤 `.\.venv\Scripts\python.exe -m unittest` |
+| 배포 | `vercel deploy --prod` |
+| 블로그 승인 | 사이트 맨 아래 **운영자 로그인** → 블로그 탭 → **승인** |
+| 차단·숨김 | `.\.venv\Scripts\python.exe admin.py`(명령 목록이 나옴) |
+| 예약 수집 확인 | `vercel schedules executions list collect` |
+| 백업 | 배포 문서의 "백업" (무료 요금제는 자동 백업 없음) |
+
+## 5. 문서
+
+| 파일 | 내용 |
+|---|---|
+| `BookMark/README.md` | 실행, 설정, 구성 |
+| `Docs/B-BookMark_기획서.md` | 목적과 범위 |
+| `Docs/B-BookMark_배포방법.md` | 배포, 백업 |
+| `Docs/B-BookMark_진행상황.md` | 이 문서 |
+| `Docs/초대후보_블로그.txt` | 비공개 시험에 초대할 후보(동의 전) |
+
+## 6. 남은 일
+
+**주소를 널리 알리기 전에**
+- [ ] 수집 제외 요청을 받을 연락처와 본인 확인 방법 (기획서 5.7)
+- [ ] 개인정보 안내 (클릭 수만 세고, 남용 방지용 IP 주소는 해시로 바꿔 최대 하루 보관)
+- [ ] 동의받은 블로그만 등록
+- [ ] 확인 대기 중인 블로그 5곳에 동의 요청. 받으면 **승인**, 받지 못하면 `admin.py block 번호`(그때까지 수집은 계속됨)
+- [ ] Vercel Hobby 요금제의 비상업적 용도 제한 확인
+
+**확인하지 못한 것**
+- [ ] 공개 사이트에서 실제 블로그 등록
+- [ ] 공개 사이트에서 운영자 로그인 상태의 승인
+- [ ] 휴대전화에 설치
+
+**정리**
+- [ ] 중복 Vercel 프로젝트 `b-bookmark-94bp` 삭제
+- [ ] GitHub 저장소 `espa98/b-bookmark` 처리. 지금은 비어 있고 **공개** 상태. 코드를 올리기 전에 비공개 권장
+- [x] PC 폴더의 버전 관리(git) 시작(2026-12-27). 원격 저장소에는 아직 올리지 않음
+
+**나중에**
+- [ ] 웹 화면의 거절·차단 단추
+- [ ] Google Play 등록(PWABuilder, `assetlinks.json` 필요), App Store 검토

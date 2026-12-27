@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "regions": [
+    "icn1"
+  ],
+  "functions": {
+    "app.py": {
+      "maxDuration": 300
+    }
+  },
+  "schedules": {
+    "collect": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/collect",
+      "requestMethod": "GET"
+    }
+  }
+}

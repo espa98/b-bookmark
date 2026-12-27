@@ -1,0 +1,293 @@
+"""PostgreSQL(Supabase) 저장소. 웹 서버, 수집기, 운영자 명령이 함께 씁니다."""
+import atexit
+import hmac
+import json
+import os
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+import feeds
+
+HALF_HOUR = 1800
+# 글을 올릴 수 있는 메뉴. 빈 값은 책 글(피드에만 보임)이다.
+BOARDS = {'talk': '북토크', 'author': '작가만남', 'club': '독서모임', 'curation': '큐레이션', 'craft': '창작체험'}
+TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits')
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS blogs(
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, feed TEXT NOT NULL, home TEXT NOT NULL, name TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('public','pending')),
+  mode TEXT NOT NULL CHECK(mode IN ('all','category','keyword')), terms TEXT NOT NULL,
+  checked BIGINT NOT NULL, next_check BIGINT NOT NULL, fails INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '', etag TEXT NOT NULL DEFAULT '', modified TEXT NOT NULL DEFAULT '',
+  board TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS blog_keys(
+  key TEXT PRIMARY KEY, blog BIGINT NOT NULL REFERENCES blogs(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS posts(
+  key TEXT PRIMARY KEY, blog BIGINT NOT NULL REFERENCES blogs(id) ON DELETE CASCADE,
+  link TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, published BIGINT,
+  seen BIGINT NOT NULL, sponsored INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+  boards TEXT NOT NULL DEFAULT '', categories TEXT, off INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS recent ON posts(published DESC);
+CREATE TABLE IF NOT EXISTS clicks(
+  post TEXT NOT NULL REFERENCES posts(key) ON DELETE CASCADE, day TEXT NOT NULL,
+  count INTEGER NOT NULL, PRIMARY KEY(post, day));
+CREATE TABLE IF NOT EXISTS blocks(key TEXT PRIMARY KEY, day TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS hits(who TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL);
+CREATE INDEX IF NOT EXISTS hits_who ON hits(who, expires);
+"""
+VISIBLE = "posts.hidden=0 AND posts.off=0 AND posts.published IS NOT NULL AND blogs.status='public'"
+
+
+ENV_FILE = Path(__file__).parent / '.env'
+
+
+def address():
+    if found := os.getenv('DATABASE_URL'):
+        return found
+    if ENV_FILE.is_file():
+        # 메모장이 붙이는 BOM이 있어도 읽는다.
+        for line in ENV_FILE.read_text(encoding='utf-8-sig').splitlines():
+            name, _, value = line.partition('=')
+            if name.strip() == 'DATABASE_URL' and (value := value.strip().strip('"\'')):
+                return value
+    raise SystemExit('DATABASE_URL이 없습니다. 환경 변수나 .env 파일에 PostgreSQL 접속 주소를 넣어 주세요.')
+
+
+_pools = {}
+_pools_lock = threading.Lock()
+
+
+def pool():
+    """접속 주소마다 하나씩 두고 연결을 다시 쓴다."""
+    url = address()
+    with _pools_lock:
+        if url not in _pools:
+            # 준비된 문장을 쓰지 않아야 Supabase의 연결 중계(pooler)에서도 안전하다.
+            # Vercel은 요청이 없으면 함수를 멈추므로 연결을 미리 잡아 두지 않는다.
+            _pools[url] = ConnectionPool(url, min_size=0 if os.getenv('VERCEL') else 1, max_size=5, max_idle=60, open=True,
+                                         kwargs={'row_factory': dict_row, 'prepare_threshold': None},
+                                         check=ConnectionPool.check_connection)
+        return _pools[url]
+
+
+@atexit.register
+def close():
+    with _pools_lock:
+        while _pools:
+            _pools.popitem()[1].close()
+
+
+@contextmanager
+def connect():
+    """끝까지 성공하면 저장하고, 중간에 오류가 나면 모두 되돌린다."""
+    with pool().connection() as db:
+        yield db
+
+
+def lock(db):
+    """등록처럼 겹치면 안 되는 작업은 이 거래가 끝날 때까지 한 번에 하나만 한다."""
+    db.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':bookmark'))")
+
+
+def init():
+    with connect() as db:
+        lock(db)
+        # 새로 생긴 테이블이 있으면 예전에 만든 DB에도 채운다.
+        if any(db.execute('SELECT to_regclass(%s) AS found', (t,)).fetchone()['found'] is None for t in TABLES):
+            db.execute(SCHEMA)
+            # Supabase의 공개 API로는 읽지도 지우지도 못하게 RLS를 켜고 정책은 두지 않는다.
+            for table in TABLES:
+                db.execute(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY')
+
+
+def today():
+    return time.strftime('%Y-%m-%d')
+
+
+def interval(feed):
+    return HALF_HOUR * (2 if len(feed.page.raw) > 500_000 else 1)
+
+
+def pack(boards):
+    """메뉴 목록을 ',talk,club,'처럼 저장한다."""
+    return f",{','.join(boards)}," if boards else ''
+
+
+def unpack(value):
+    return list(dict.fromkeys(b for b in (value or '').split(',') if b))
+
+
+def _marks(items):
+    return ','.join(['%s'] * len(items))
+
+
+def allow(name, who, count, seconds):
+    """남용을 막는 횟수 제한. 접속 주소는 알아볼 수 없게 바꿔 두고 기간이 지나면 지운다."""
+    salt = os.getenv('SESSION_SECRET') or address()
+    who = hmac.new(salt.encode(), f'{name} {who}'.encode(), 'sha256').hexdigest()
+    now = time.time()
+    with connect() as db:
+        db.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', (who,))
+        db.execute('DELETE FROM hits WHERE expires<=%s', (now,))
+        if db.execute('SELECT count(*) AS n FROM hits WHERE who=%s', (who,)).fetchone()['n'] >= count:
+            return False
+        db.execute('INSERT INTO hits VALUES(%s,%s)', (who, now + seconds))
+        return True
+
+
+def blocked(db, feed):
+    keys = feeds.blog_keys(feed.url, feed.home)
+    return db.execute(f'SELECT 1 FROM blocks WHERE key IN ({_marks(keys)})', keys).fetchone() is not None
+
+
+def existing(db, feed):
+    """같은 블로그가 다른 주소로 이미 등록되어 있으면 그 블로그를 돌려준다."""
+    keys = feeds.blog_keys(feed.url, feed.home)
+    row = db.execute(f'SELECT blogs.* FROM blog_keys JOIN blogs ON blogs.id=blog '
+                     f'WHERE key IN ({_marks(keys)})', keys).fetchone()
+    links = [feeds.key(p.link) for p in feed.posts]
+    if row or not links:
+        return row
+    return db.execute(f'SELECT blogs.* FROM posts JOIN blogs ON blogs.id=blog '
+                      f'WHERE posts.key IN ({_marks(links)})', links).fetchone()
+
+
+def save_posts(db, blog, posts, first):
+    now = int(time.time())
+    for p in posts:
+        # 등록할 때 이미 있던 글에 발행일이 없으면 비워 두고, 나중에 나타난 글은 처음 본 시각을 쓴다.
+        published = p.published if p.published is not None or first else now
+        db.execute("""INSERT INTO posts(key,blog,link,title,summary,published,seen,sponsored,boards,categories) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT(key) DO UPDATE SET link=excluded.link,title=excluded.title,summary=excluded.summary,
+            sponsored=excluded.sponsored,boards=excluded.boards,categories=excluded.categories,off=0 WHERE posts.blog=excluded.blog""",
+                   (feeds.key(p.link), blog, p.link, p.title, p.summary, published, now, int(p.sponsored), pack(p.boards),
+                    json.dumps(p.categories, ensure_ascii=False)))
+
+
+def register(feed, mode, terms, board=''):
+    """등록 결과를 'public'(바로 공개) 또는 'pending'(운영자 확인)으로 돌려준다."""
+    chosen = feeds.choose(feed.posts, mode, terms, board)
+    status = 'public' if len(chosen) >= 3 else 'pending'
+    now = int(time.time())
+    with connect() as db:
+        lock(db)
+        if blocked(db, feed):
+            raise feeds.FeedError('글쓴이의 요청 등으로 수집하지 않는 블로그예요.')
+        if existing(db, feed):
+            raise feeds.FeedError('이미 등록된 블로그예요.')
+        blog = db.execute('INSERT INTO blogs(feed,home,name,status,mode,terms,checked,next_check,etag,modified,board) '
+                          'VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                          (feed.url, feed.home, feed.name, status, mode, json.dumps(terms, ensure_ascii=False),
+                           now, now + interval(feed), feed.page.etag, feed.page.modified, board)).fetchone()['id']
+        db.cursor().executemany('INSERT INTO blog_keys VALUES(%s,%s)', [(k, blog) for k in feeds.blog_keys(feed.url, feed.home)])
+        save_posts(db, blog, chosen, first=True)
+    return status
+
+
+def managed():
+    """운영자 화면의 블로그 목록. 확인 대기 중이거나 보이는 글이 없는 블로그도 나온다."""
+    with connect() as db:
+        rows = db.execute(
+            "SELECT blogs.id,name,home,status,string_agg(boards, ',') AS boards,count(posts.key) AS total,"
+            'max(published) AS latest FROM blogs LEFT JOIN posts ON blog=blogs.id AND hidden=0 AND off=0 '
+            'AND published IS NOT NULL GROUP BY blogs.id ORDER BY latest DESC NULLS LAST, blogs.id')
+        blogs = [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
+        # 확인 대기 중인 블로그는 승인하기 전에 올라갈 글을 볼 수 있게 함께 보낸다.
+        for blog in blogs:
+            if blog['status'] == 'pending':
+                blog['waiting'] = db.execute('SELECT title,link FROM posts WHERE blog=%s AND hidden=0 AND off=0 '
+                                             'ORDER BY published DESC, key LIMIT 10', (blog['id'],)).fetchall()
+        return blogs
+
+
+def settings(blog_id):
+    """블로그의 현재 규칙과, 분류를 저장해 둔 글. 없는 블로그면 None."""
+    with connect() as db:
+        row = db.execute('SELECT * FROM blogs WHERE id=%s', (blog_id,)).fetchone()
+        if not row:
+            return None
+        posts = [feeds.Post(p['link'], p['title'], p['summary'], p['published'], json.loads(p['categories']))
+                 for p in db.execute('SELECT * FROM posts WHERE blog=%s AND categories IS NOT NULL', (blog_id,))]
+    return {**dict(row), 'terms': feeds.rules(json.loads(row['terms']), row['board']), 'posts': posts}
+
+
+def approve(blog_id):
+    """확인을 기다리던 블로그를 공개한다."""
+    with connect() as db:
+        db.execute("UPDATE blogs SET status='public' WHERE id=%s", (blog_id,))
+
+
+def update(blog_id, feed, mode, terms, board):
+    """메뉴 규칙을 바꾸고 모아 둔 글에도 적용한다. 빠지는 글은 지우지 않고 가려 둔다."""
+    with connect() as db:
+        # 다음 수집 때 피드를 처음부터 다시 읽도록 etag와 modified를 비운다.
+        if not db.execute("UPDATE blogs SET mode=%s,terms=%s,board=%s,etag='',modified='' WHERE id=%s",
+                          (mode, json.dumps(terms, ensure_ascii=False), board, blog_id)).rowcount:
+            return
+        for row in db.execute('SELECT * FROM posts WHERE blog=%s AND categories IS NOT NULL', (blog_id,)).fetchall():
+            post = feeds.Post(row['link'], row['title'], row['summary'], row['published'], json.loads(row['categories']))
+            chosen = feeds.choose([post], mode, terms, board)
+            db.execute('UPDATE posts SET off=%s,boards=%s WHERE key=%s',
+                       (int(not chosen), pack(chosen[0].boards) if chosen else '', row['key']))
+        save_posts(db, blog_id, feeds.choose(feed.posts, mode, terms, board), first=True)
+
+
+def due():
+    with connect() as db:
+        return db.execute('SELECT * FROM blogs WHERE next_check<=%s ORDER BY next_check', (time.time(),)).fetchall()
+
+
+def refreshed(blog, feed):
+    """feed가 None이면 바뀐 내용이 없다는 뜻이다."""
+    now = int(time.time())
+    with connect() as db:
+        if feed is None:
+            db.execute("UPDATE blogs SET checked=%s,next_check=%s,fails=0,error='' WHERE id=%s",
+                       (now, now + HALF_HOUR, blog['id']))
+            return
+        # 확인하는 사이에 운영자가 차단해 지웠다면 아무것도 저장하지 않는다.
+        if not db.execute("UPDATE blogs SET name=%s,checked=%s,next_check=%s,fails=0,error='',etag=%s,modified=%s WHERE id=%s",
+                          (feed.name, now, now + interval(feed), feed.page.etag, feed.page.modified,
+                           blog['id'])).rowcount:
+            return
+        # 확인하는 사이에 메뉴를 고쳤을 수 있어 규칙은 다시 읽는다.
+        rule = db.execute('SELECT mode,terms,board FROM blogs WHERE id=%s', (blog['id'],)).fetchone()
+        save_posts(db, blog['id'], feeds.choose(feed.posts, rule['mode'], json.loads(rule['terms']), rule['board']), first=False)
+
+
+def failed(blog, error):
+    now = int(time.time())
+    fails = blog['fails'] + 1
+    wait = min(HALF_HOUR * 2 ** min(fails, 6), 86400)
+    with connect() as db:
+        db.execute('UPDATE blogs SET next_check=%s,fails=%s,error=%s WHERE id=%s',
+                   (now + wait, fails, str(error)[:200], blog['id']))
+
+
+def posts(limit, board=''):
+    with connect() as db:
+        rows = db.execute(
+            f'SELECT link,title,summary,published,sponsored,name,boards FROM posts JOIN blogs ON blogs.id=blog '
+            f"WHERE {VISIBLE} AND (%(board)s::text='' OR strpos(boards, ','||%(board)s::text||',')>0) "
+            'ORDER BY published DESC, posts.key LIMIT %(limit)s', dict(board=board, limit=limit))
+        return [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
+
+
+def blogs():
+    with connect() as db:
+        rows = db.execute(
+            f"SELECT name,home,string_agg(boards, ',') AS boards,count(*) AS total,max(published) AS latest "
+            f'FROM posts JOIN blogs ON blogs.id=blog WHERE {VISIBLE} GROUP BY blogs.id ORDER BY latest DESC NULLS LAST, blogs.id')
+        return [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
+
+
+def click(link):
+    with connect() as db:
+        db.execute(f"""INSERT INTO clicks SELECT posts.key,%s::text,1 FROM posts JOIN blogs ON blogs.id=blog
+            WHERE posts.key=%s AND {VISIBLE} ON CONFLICT(post,day) DO UPDATE SET count=clicks.count+1""",
+                   (today(), feeds.key(link)))

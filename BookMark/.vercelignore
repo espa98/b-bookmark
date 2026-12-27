@@ -1,0 +1,7 @@
+.env
+.venv
+data
+__pycache__
+test_bookmark.py
+requirements-dev.txt
+start.cmd

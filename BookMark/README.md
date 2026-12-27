@@ -1,0 +1,72 @@
+# BookMark
+
+책을 읽고 쓴 한국 개인 블로그의 새 글을 모아 원본 블로그로 연결하는 서비스입니다.
+
+## 준비: 데이터베이스
+
+데이터는 Supabase(PostgreSQL)에 저장합니다. 처음 한 번만 접속 주소를 알려주면 됩니다.
+
+1. [supabase.com](https://supabase.com)에서 프로젝트를 만듭니다.
+2. 프로젝트 화면 위의 **Connect**에서 **Session pooler** 주소를 복사합니다.
+3. 이 폴더에 `.env` 파일을 만들고 아래 한 줄을 넣습니다. `[YOUR-PASSWORD]` 자리에는 DB 비밀번호를 넣습니다.
+   ```
+   DATABASE_URL=postgresql://postgres.프로젝트ID:[YOUR-PASSWORD]@aws-0-지역.pooler.supabase.com:5432/postgres?sslmode=require
+   ```
+
+비밀번호에 `@ : / # ?` 같은 기호가 있으면 주소가 깨지므로, 영문과 숫자로 된 긴 비밀번호를 쓰는 편이 쉽습니다. `.env` 파일은 남에게 보내거나 올리지 않습니다. 테이블은 처음 실행할 때 자동으로 만들어지고, 공개 API로는 접근할 수 없게 RLS가 켜집니다.
+
+## 실행
+
+`start.cmd`를 두 번 누르면 브라우저가 열립니다. 주소는 보통 <http://127.0.0.1:8080/>이고, 다른 프로그램이 쓰고 있으면 8081처럼 다음 번호로 열리며 창에 표시됩니다. 처음 실행할 때 이 폴더 안에 필요한 패키지(FastAPI, uvicorn, psycopg)를 설치합니다. 끝낼 때는 창에서 `Ctrl+C`를 누릅니다.
+
+이 상태에서는 내 PC에서만 열립니다. 인터넷에 공개하려면 항상 켜져 있는 서버와 HTTPS 설정이 따로 필요합니다.
+
+## 메뉴
+
+피드는 모든 글, 북토크·작가만남·독서모임·큐레이션·창작체험은 그 메뉴로 등록한 블로그의 글을 보여줍니다. 등록할 때 블로그의 분류(또는 제목에 들어가는 말)마다 메뉴를 고릅니다. 한 블로그의 글을 여러 메뉴에 나눠 올릴 수 있고, 한 글이 두 분류에 속하면 두 메뉴에 모두 보입니다. 올린 글은 모두 피드에도 보입니다. 메뉴별 RSS는 `/rss.xml?board=talk`(`author`, `club`, `curation`, `craft`)입니다.
+
+블로그 탭의 **메뉴 수정** 단추로 등록한 블로그의 규칙을 고칠 수 있습니다. 서버를 켠 PC에서 `127.0.0.1`이나 `localhost`로 접속하면 바로 보이고, 그 밖에서는 `ADMIN_PASSWORD`를 정한 뒤 화면 맨 아래 **운영자 로그인**을 해야 보입니다. 고친 규칙에서 빠진 글은 지우지 않고 가려 두며, 다시 포함하면 돌아옵니다. 책 글이 3편 미만이라 확인 대기가 된 블로그는 같은 화면에서 올라갈 글을 보고 **승인** 단추로 공개합니다.
+
+## 휴대전화와 앱 설치
+
+화면은 휴대전화, 태블릿, PC 폭에 맞춰 바뀝니다. Chrome이나 Edge의 주소창에 있는 설치 단추로 앱처럼 설치할 수 있고, 연결이 끊기면 마지막으로 받은 글을 보여줍니다. 설치와 오프라인 기능은 `localhost`, `127.0.0.1` 또는 HTTPS에서만 동작하므로, 휴대전화에서 쓰려면 HTTPS로 배포해야 합니다.
+
+## 구성
+
+| 파일 | 하는 일 |
+|---|---|
+| `run.py` | 웹 서버와 수집기를 함께 켜고 브라우저 열기 |
+| `ports.py` | 다른 프로그램과 겹치지 않게 포트 열기 |
+| `app.py` | Vercel 배포용 진입점(설정은 `vercel.json`) |
+| `web.py` | 화면, 등록, RSS, 클릭 집계 |
+| `collector.py` | 30분마다 새 글 수집(큰 피드는 1시간, 실패하면 최대 하루까지 간격을 늘림) |
+| `feeds.py` | 블로그 주소에서 RSS 찾기, 읽기, 발췌, 책 글 고르기 |
+| `store.py` | 데이터 저장(Supabase PostgreSQL) |
+| `admin.py` | 운영자 명령. `.venv\Scripts\python.exe admin.py`를 실행하면 목록이 나옴 |
+| `static/` | 화면 파일 |
+
+시험은 `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`를 한 번 실행한 뒤 `.venv\Scripts\python.exe -m unittest`로 실행합니다. 테스트는 Supabase가 아니라 내 PC의 PostgreSQL에서만 돌며, Docker가 켜져 있어야 합니다.
+
+```powershell
+# 처음 한 번
+docker run -d --name bookmark_testdb -e POSTGRES_PASSWORD=test -p 127.0.0.1:54399:5432 postgres:17-alpine
+# 그다음부터
+docker start bookmark_testdb
+```
+
+## 설정(환경 변수)
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `HOST`, `PORT` | 여는 주소 | `127.0.0.1`, `8080` |
+| `PUBLIC_URL` | RSS에 적을 서비스 주소 | 접속한 주소 |
+| `DATABASE_URL` | PostgreSQL 접속 주소(`.env` 파일에 넣어도 됨) | 없음(필수) |
+| `BEHIND_PROXY` | 앞에 HTTPS 서버를 둘 때 `1` | 꺼짐 |
+| `SESSION_SECRET` | 로그인 열쇠를 만드는 무작위 글자(32자 이상). Vercel에서 운영자 로그인을 쓰면 필수 | 켤 때마다 새로 |
+| `CRON_SECRET` | 예약 수집(`/api/collect`) 암호. 없으면 호출 거부 | 없음 |
+| `ADMIN_PASSWORD` | 운영자 비밀번호(12자 이상) | 없음(로그인 꺼짐) |
+| `CLIENT_IP_HEADER` | 앞단 서버가 접속 주소를 알려주는 헤더 | 없음 |
+
+## 공개하기 전에 남은 일
+
+수집 제외 요청과 본인 확인, 운영자 화면, 개인정보 안내, 삭제된 글 확인, 서버 배포와 백업. 자세한 내용은 `Docs`의 기획서 5장과 6장에 있습니다.
