@@ -6,3 +6,5 @@ test_bookmark.py
 test_login.py
 requirements-dev.txt
 start.cmd
+
+test_shelf.py

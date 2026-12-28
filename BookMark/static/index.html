@@ -22,6 +22,7 @@
 <section class="hero"><img src="/static/cat.svg" alt=""><h1>글은 각자의 블로그에,<br><em>발견은 여기서.</em></h1>
 <p id="intro">책을 읽고 쓴 개인 블로그의 글을 한곳에 모았어요.</p>
 <div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 등록" data-default="내 블로그 등록">내 블로그 등록</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS 구독</button></div></section>
+<div id="scope" class="actions" hidden><button class="line" data-scope="mine">내 서재</button><button class="line" data-scope="all">전체 모음</button><button class="line push" data-pop="shelf-add">주소로 추가</button></div>
 <div class="tools"><button data-tab="posts"><span data-icon="list"></span>최신 글</button><button data-tab="saved"><span data-icon="save"></span>저장한 글</button><label class="push search"><span data-icon="search"></span><input id="query" type="search" placeholder="글 제목, 블로그 검색" aria-label="글 제목, 블로그 검색"></label></div>
 <p id="notice" role="status"></p>
 <div id="board" hidden><h2></h2><p></p><div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 가져오기" data-default="블로그 가져오기">블로그 가져오기</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS로 나누기</button></div></div>
@@ -38,7 +39,7 @@
 
 <template id="privacy"><h2 id="dialog-title">개인정보 안내 · 수집 제외 요청</h2>
 <p><b>블로그에서 가져오는 것</b><br>블로그 주소와 이름, 공개된 RSS의 글 제목, 짧은 발췌, 분류, 발행일이에요. 본문 전체는 저장하지 않아요.</p>
-<p><b>방문자 정보</b><br>글마다 눌린 횟수를 날짜별로 세고, 누가 눌렀는지는 기록하지 않아요. 남용을 막기 위해 IP 주소는 알아볼 수 없게 바꿔 길어도 하루만 두고 지워요. 저장한 글은 내 브라우저에만 남고, 쿠키는 로그인에만 써요.</p>
+<p><b>방문자 정보</b><br>글마다 눌린 횟수를 날짜별로 세고, 누가 눌렀는지는 기록하지 않아요. 남용을 막기 위해 IP 주소는 알아볼 수 없게 바꿔 길어도 하루만 두고 지워요. 저장한 글은 내 브라우저에만 남고, 쿠키는 로그인에만 써요. 내 서재에 담은 블로그는 회원 번호와 함께 저장하고, 서재에서 빼면 지워요.</p>
 <p><b>블로거 로그인</b><br>구글·카카오·네이버에서 회원 번호만 받아요. 이름과 이메일은 받지 않아요. 내 블로그 주인임을 확인하면 그 번호를 블로그와 함께 저장하고, 블로그를 내리면 지워요.</p>
 <p><b>보관하는 곳</b><br>Supabase(서울)에 저장하고 Vercel에서 운영해요. 이 업체들의 접속 기록에는 IP 주소가 남을 수 있어요.</p>
 <p><b>수집 제외 요청</b><br><a href="mailto:espa98@gmail.com"><u>espa98@gmail.com</u></a>으로 블로그 주소를 알려 주세요. 본인 확인을 위해 안내해 드리는 문구를 블로그에 잠깐 올려 달라고 부탁드려요. 확인되면 블로그와 글 정보를 지우고, 다시 등록되지 않게 블로그 주소만 남겨 둬요.</p></template>
@@ -52,6 +53,10 @@
 <template id="add"><h2 id="dialog-title">내 블로그 등록</h2>
 <p>블로그 주소만 넣으면 RSS를 찾아드려요. 티스토리, velog, 네이버 블로그, 브런치, 개인 사이트 모두 괜찮아요.</p>
 <form id="find"><label><input name="url" required maxlength="2000" inputmode="url" autocomplete="url" placeholder="https://example.tistory.com" aria-label="블로그 주소"></label><button class="solid wide">블로그 확인</button></form></template>
+
+<template id="shelf-add"><h2 id="dialog-title">내 서재에 추가</h2>
+<p>읽고 싶은 블로그의 주소를 넣어 주세요. 글쓴이가 등록하지 않은 블로그는 내 서재에만 보여요.</p>
+<form id="shelf-form"><label><input name="url" required maxlength="2000" inputmode="url" autocomplete="url" placeholder="https://example.tistory.com" aria-label="블로그 주소"></label><button class="solid wide">서재에 담기</button></form></template>
 
 <template id="pick"><h2 id="dialog-title"></h2>
 <form id="register">

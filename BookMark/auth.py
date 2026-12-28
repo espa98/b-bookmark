@@ -26,7 +26,9 @@ def start(provider, redirect_uri):
     """로그인 화면 주소와, 돌아왔을 때 맞춰 볼 state를 돌려준다."""
     state = secrets.token_urlsafe(24)
     query = dict(client_id=os.environ[f'{provider.upper()}_CLIENT_ID'], redirect_uri=redirect_uri,
-                 response_type='code', state=state, scope=PROVIDERS[provider]['scope'])
+                 response_type='code', state=state)
+    if scope := PROVIDERS[provider]['scope']:
+        query['scope'] = scope
     return f"{PROVIDERS[provider]['authorize']}?{urlencode(query)}", state
 
 

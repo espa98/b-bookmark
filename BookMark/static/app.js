@@ -23,8 +23,17 @@ const boards = {
 
 let account = {user: null, providers: [], blogs: []}
 let tab = 'posts', manage = null, data = null, failed = false, current = []
+// 로그인하면 내 서재를 먼저 보여준다.
+let shelf = {posts: [], blogs: []}, scope = 'mine'
+const onShelf = () => !!account.user && scope === 'mine'
+// 저장한 글은 이 브라우저에 사용자마다 따로 둔다.
 let saved = {}
-try { saved = JSON.parse(localStorage.bookmarkSaved || '{}') } catch {}
+const savedKey = () => account.user ? 'bookmarkSaved:' + account.id : 'bookmarkSaved'
+function loadSaved() {
+  saved = {}
+  try { saved = JSON.parse(localStorage[savedKey()] || '{}') } catch {}
+}
+loadSaved()
 
 document.querySelectorAll('[data-icon]').forEach(e => e.outerHTML = icon(e.dataset.icon))
 
@@ -38,8 +47,13 @@ function postRow(p, i) {
 }
 // 승인 대기 중인 블로그에서 올라갈 글을 확인하는 목록.
 const waitingList = posts => `<ul class="waiting">${posts.map(p => `<li><a target="_blank" rel="noopener" href="${esc(p.link)}">${esc(p.title)}</a></li>`).join('')}</ul>`
+function keepButton(b) {
+  if (!account.user || !b.id) return ''
+  return shelf.blogs.some(k => k.id === b.id)
+    ? `<button class="line" data-drop="${b.id}">서재에서 빼기</button>` : `<button class="solid" data-keep="${b.id}">서재에 담기</button>`
+}
 function blogRow(b) {
-  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>${waitingList(b.waiting || [])}` : ''}</article>`
+  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id && b.status ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.status && b.status !== 'public' ? '' : keepButton(b)}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>${waitingList(b.waiting || [])}` : ''}</article>`
 }
 const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
 // 로그인 창의 내용. 로그인 전에는 쓸 수 있는 로그인 단추만 보여준다.
@@ -58,12 +72,15 @@ function render() {
   $('#intro').textContent = board ? `${board[0]} 글을 한곳에 모았어요.` : '책을 읽고 쓴 개인 블로그의 글을 한곳에 모았어요.'
   document.querySelectorAll('[data-caption]').forEach(e => e.textContent = board ? e.dataset.caption.replace('{}', board[0]) : e.dataset.default)
   if (board) { $('#board h2').textContent = board[0]; $('#board p').textContent = board[1] }
+  document.querySelectorAll('[data-scope]').forEach(e => e.classList.toggle('on', e.dataset.scope === scope))
+  const view = onShelf() ? shelf : data
   const source = tab === 'saved' ? Object.values(saved).reverse() : !data ? []
-    : board ? data.posts.filter(p => p.boards.includes(tab)) : tab === 'blogs' && manage ? manage : data[tab]
+    : board ? view.posts.filter(p => p.boards.includes(tab)) : tab === 'blogs' && manage && !onShelf() ? manage : view[tab]
   current = source.filter(p => [p.name, p.title, p.summary].join(' ').toLowerCase().includes(q))
   const empty = tab !== 'saved' && !data ? (failed ? '글을 불러오지 못했어요. 잠시 후 다시 열어 주세요.' : '불러오는 중…')
     : q ? '검색 결과가 없어요.'
     : tab === 'saved' ? '글 오른쪽의 저장 단추를 누르면 이 브라우저에 저장돼요.'
+    : onShelf() ? '내 서재에 아직 글이 없어요. 전체 모음에서 블로그를 담거나 주소로 추가해 주세요.'
     : board ? board[2]
     : '아직 등록된 블로그가 없어요. 첫 블로그를 등록해 주세요.'
   $('#list').innerHTML = current.map(tab === 'blogs' ? blogRow : postRow).join('') || `<p class="empty">${empty}</p>`
@@ -71,6 +88,7 @@ function render() {
 async function refresh() {
   try {
     const r = await fetch('/api/feed')
+    if (r.status === 401) return location.reload?.()
     if (!r.ok) throw Error()
     data = await r.json(); failed = false
     // 운영자가 아니면 401(로그인 가능) 또는 403이 오고, 그때는 수정 단추를 보이지 않는다.
@@ -83,6 +101,12 @@ async function refresh() {
     const who = await fetch('/api/me').catch(() => ({}))
     if (who.ok) account = {user: null, providers: [], blogs: [], ...await who.json()}
     $('#account').hidden = !(account.user || account.providers.length)
+    loadSaved()
+    $('#scope').hidden = !account.user
+    if (account.user) {
+      const kept = await fetch('/api/shelf')
+      if (kept.ok) shelf = await kept.json()
+    }
   } catch { failed = true }
   render()
 }
@@ -132,6 +156,25 @@ function openAccount() {
     })
   }
 }
+async function change(url, button) {
+  button.disabled = true
+  $('#notice').textContent = ''
+  try { await post(url, {}); await refresh() } catch (e) { $('#notice').textContent = e.message }
+  button.disabled = false
+}
+function openShelfAdd() {
+  open('shelf-add')
+  const form = $('#shelf-form')
+  form.onsubmit = e => {
+    e.preventDefault()
+    submit(form, 'RSS를 찾는 중…', async () => {
+      const r = await post('/api/shelf', {url: form.url.value})
+      if (form.isConnected) dialog.close()
+      $('#notice').textContent = `${r.name} 블로그를 내 서재에 담았어요.`
+      scope = 'mine'; await refresh()
+    })
+  }
+}
 async function removeMine(id, button) {
   // 되돌릴 수 없으므로 한 번 더 눌러야 지운다.
   if (!button.dataset.sure) {
@@ -147,8 +190,8 @@ async function removeMine(id, button) {
 async function logout() {
   try {
     await post('/api/user/logout', {})
-    dialog.close()
-    await refresh()
+    // 서버가 로그인 화면을 주도록 새로 연다.
+    location.reload?.()
   } catch (e) { $('#status').textContent = e.message }
 }
 function countClick(link) {
@@ -324,6 +367,9 @@ document.addEventListener('click', e => {
   if (b.dataset.approve) approve(b.dataset.approve, b)
   if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
   if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
+  if (b.dataset.scope) { scope = b.dataset.scope; render() }
+  if (b.dataset.keep) change(`/api/shelf/${b.dataset.keep}`, b)
+  if (b.dataset.drop) change(`/api/shelf/${b.dataset.drop}/delete`, b)
   if (b.id === 'operator') operatorClick()
   if (b.id === 'user-logout') logout()
   if (b.id === 'account') openAccount()
@@ -331,11 +377,12 @@ document.addEventListener('click', e => {
   if (b.dataset.save !== undefined) {
     const p = current[b.dataset.save]
     if (saved[p.link]) delete saved[p.link]; else saved[p.link] = p
-    try { localStorage.bookmarkSaved = JSON.stringify(saved) } catch {}
+    try { localStorage[savedKey()] = JSON.stringify(saved) } catch {}
     render()
   }
   if (b.dataset.pop === 'rss') openRss()
   else if (b.dataset.pop === 'add') openAdd(b.textContent.trim())
+  else if (b.dataset.pop === 'shelf-add') openShelfAdd()
   else if (b.dataset.pop) open(b.dataset.pop)
 })
 document.addEventListener('auxclick', e => {

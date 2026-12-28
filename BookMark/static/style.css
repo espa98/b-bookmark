@@ -166,8 +166,13 @@ footer button{margin-left:10px;text-decoration:underline;font-size:13px}
 .about .solid{display:inline-block}
 
 /* 블로거 로그인 */
-#account-body .login{display:block;margin:10px 0;padding:12px;border-radius:9px;text-align:center;font-weight:bold;border:1px solid #ced6c8}
-#account-body .login.kakao{background:#fee500;border-color:#fee500;color:#191919}
-#account-body .login.naver{background:#03c75a;border-color:#03c75a;color:#fff}
+.gate{max-width:360px;margin:0 auto;padding:48px 24px;text-align:center}
+.gate img{width:180px}
+.gate .fine{font-size:13px;color:var(--quiet);line-height:1.7}
+#scope{margin-bottom:8px}
+#scope .on{background:var(--green);border-color:var(--green);color:#fff}
+:is(#account-body,.gate) .login{display:block;margin:10px 0;padding:12px;border-radius:9px;text-align:center;font-weight:bold;border:1px solid #ced6c8}
+:is(#account-body,.gate) .login.kakao{background:#fee500;border-color:#fee500;color:#191919}
+:is(#account-body,.gate) .login.naver{background:#03c75a;border-color:#03c75a;color:#fff}
 .mine{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0}
 .mine a{flex:1 1 100%;overflow-wrap:anywhere}

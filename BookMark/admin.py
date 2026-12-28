@@ -33,7 +33,7 @@ def run(command, target=None):
 
         if command == 'list':
             for b in db.execute('SELECT blogs.*,count(posts.key) AS n FROM blogs LEFT JOIN posts ON blog=blogs.id GROUP BY blogs.id ORDER BY blogs.id'):
-                print(b['id'], '공개' if b['status'] == 'public' else '확인 대기', b['name'], b['home'], f"글 {b['n']}편", b['mode'], b['terms'], sep=' | ')
+                print(b['id'], {'public': '공개', 'pending': '확인 대기', 'private': '서재 전용'}[b['status']], b['name'], b['home'], f"글 {b['n']}편", b['mode'], b['terms'], sep=' | ')
         elif command == 'pending':
             for b in db.execute("SELECT * FROM blogs WHERE status='pending' ORDER BY id").fetchall():
                 print(b['id'], b['name'], b['home'], b['mode'], b['terms'], sep=' | ')

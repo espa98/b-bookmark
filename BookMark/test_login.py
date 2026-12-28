@@ -17,7 +17,6 @@ BASE = 'https://bookmark.example'
 class LoginTests(unittest.TestCase):
     temporary_database = base.SiteTests.temporary_database
     fail_404 = staticmethod(base.SiteTests.fail_404)
-    register = base.SiteTests.register
 
     def setUp(self):
         env = patch.dict(os.environ, BEHIND_PROXY='1', SESSION_SECRET='k' * 32, **KEYS)
@@ -90,11 +89,25 @@ class LoginTests(unittest.TestCase):
             self.assertEqual(self.start('kakao').status_code, 404)
         self.assertEqual(self.start('nope').status_code, 404)
 
+    def test_empty_scope_is_not_sent(self):
+        for provider in ('kakao', 'naver'):
+            self.assertNotIn('scope=', self.start(provider).headers['location'])
+
     def test_kakao_and_naver_log_in(self):
         for provider, host in (('kakao', 'kauth.kakao.com'), ('naver', 'nid.naver.com')):
             self.assertEqual(urlsplit(self.start(provider).headers['location']).netloc, host)
             self.assertEqual(self.login(provider).headers['location'], '/?tab=blogs')
             self.assertEqual(self.me()['user'], provider)
+
+    def test_empty_scope_is_not_sent(self):
+        for provider in ('kakao', 'naver'):
+            self.assertNotIn('scope=', self.start(provider).headers['location'])
+
+    def register(self):
+        """등록도 로그인해야 하므로, 주인 확인을 할 사람이 아닌 다른 사용자가 먼저 등록해 둔다."""
+        writer = client(self.web.app, '203.0.113.50')
+        self.login(number='9009', web=writer)
+        return writer.post(BASE + '/api/blogs', json=dict(feed=URL, mode='category', terms=['책'], owner=True))
 
     def claim(self, web=None):
         return (web or self.web).post(BASE + '/api/my/claim', json={'url': URL})

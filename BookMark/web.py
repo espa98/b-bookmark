@@ -13,7 +13,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, TimestampSigner
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -33,6 +33,14 @@ USER_SECONDS = 30 * 86400
 BOTS = re.compile(r'bot|crawl|spider|slurp|preview|curl|python|wget|headless', re.I)
 ATOM = 'http://www.w3.org/2005/Atom'
 ET.register_namespace('atom', ATOM)
+PROVIDER_NAMES = {'google': '구글', 'kakao': '카카오', 'naver': '네이버'}
+
+
+def login_page(failed):
+    buttons = ''.join(f'<a class="login {p}" href="/login/{p}">{PROVIDER_NAMES[p]}로 로그인</a>' for p in auth.configured())
+    notice = '<p role="alert">로그인하지 못했어요. 다시 시도해 주세요.</p>' if failed else ''
+    page = (STATIC / 'login.html').read_text(encoding='utf-8')
+    return HTMLResponse(page.replace('{notice}', notice).replace('{buttons}', buttons))
 
 
 def rss(posts, base, board=''):
@@ -216,7 +224,9 @@ def create_app():
     read_only = ['GET', 'HEAD']
 
     @app.api_route('/', methods=read_only)
-    def index():
+    def index(request: Request, login: str = ''):
+        if auth.configured() and not user(request):
+            return login_page(login == 'failed')
         return FileResponse(STATIC / 'index.html')
 
     @app.api_route('/about', methods=read_only)
@@ -266,8 +276,15 @@ def create_app():
     @app.api_route('/api/me', methods=read_only)
     def me(request: Request):
         who = user(request)
-        return {'user': who and who.split(':')[0], 'providers': auth.configured(),
+        # 브라우저가 사용자를 구분하는 값. 회원 번호는 그대로 보내지 않는다.
+        uid = who and hashlib.sha256(who.encode()).hexdigest()[:16]
+        return {'user': who and who.split(':')[0], 'id': uid, 'providers': auth.configured(),
                 'blogs': store.owned(who) if who else []}
+
+    def reader(request: Request):
+        # 로그인할 수 있는 곳이 하나도 없으면(내 PC에서 시험할 때) 누구나 쓴다.
+        if auth.configured() and not user(request):
+            raise HTTPException(401)
 
     def member(request: Request):
         if not (who := user(request)):
@@ -290,7 +307,7 @@ def create_app():
         found = read(data.get('url'))
         with store.connect() as db:
             blog = store.existing(db, found)
-        if not blog:
+        if not blog or blog['status'] == 'private':
             raise feeds.FeedError('아직 등록하지 않은 블로그예요. 먼저 블로그를 등록해 주세요.')
         return {'id': blog['id'], 'name': blog['name'], 'phrase': auth.phrase(user_key, who, blog['id'])}
 
@@ -304,9 +321,33 @@ def create_app():
         store.own(blog_id, who)
         return Response(status_code=204)
 
-    @app.api_route('/api/feed', methods=read_only)
+    @app.api_route('/api/feed', methods=read_only, dependencies=[Depends(reader)])
     def feed():
         return {'posts': store.posts(500), 'blogs': store.blogs()}
+
+    @app.api_route('/api/shelf', methods=read_only)
+    def shelf(who: str = Depends(member)):
+        return {'posts': store.posts(500, who=who), 'blogs': store.blogs(who)}
+
+    @app.post('/api/shelf')
+    def shelf_add_address(who: str = Depends(member), data: dict = Depends(body)):
+        if not store.allow('shelf', who, 30, 86400):
+            raise feeds.FeedError('하루에 추가할 수 있는 횟수를 넘었어요. 내일 다시 시도해 주세요.')
+        return {'name': store.add(read(data.get('url')), who)}
+
+    @app.post('/api/shelf/{blog_id:int}', dependencies=[Depends(body)])
+    def shelf_add(blog_id: int, who: str = Depends(member)):
+        # 번호로는 전체 모음의 블로그만 담는다. 남이 주소로 담은 블로그는 번호를 알아도 안 된다.
+        if (store.settings(blog_id) or {}).get('status') != 'public':
+            raise HTTPException(404)
+        with store.connect() as db:
+            store.keep(db, who, blog_id)
+        return Response(status_code=204)
+
+    @app.post('/api/shelf/{blog_id:int}/delete', dependencies=[Depends(body)])
+    def shelf_drop(blog_id: int, who: str = Depends(member)):
+        store.drop(who, blog_id)
+        return Response(status_code=204)
 
     @app.api_route('/rss.xml', methods=read_only)
     def feed_xml(request: Request, board: str = ''):
@@ -320,7 +361,7 @@ def create_app():
             return Response(status_code=304, headers={'ETag': etag})
         return Response(content, media_type='application/rss+xml; charset=utf-8', headers={'ETag': etag})
 
-    @app.post('/api/preview')
+    @app.post('/api/preview', dependencies=[Depends(reader)])
     def preview(request: Request, data: dict = Depends(body)):
         if not store.allow('preview', client(request), 20, 3600):
             raise feeds.FeedError('확인 횟수가 많아요. 한 시간 뒤에 다시 시도해 주세요.')
@@ -328,14 +369,14 @@ def create_app():
         with store.connect() as db:
             if store.blocked(db, found):
                 raise feeds.FeedError('글쓴이의 요청 등으로 수집하지 않는 블로그예요.')
-            if same := store.existing(db, found):
+            if (same := store.existing(db, found)) and same['status'] != 'private':
                 raise feeds.FeedError(f"이미 등록된 블로그예요: {same['name']}")
         if not found.posts:
             raise feeds.FeedError('RSS에 공개된 글이 없어요. 글을 발행한 뒤 다시 등록해 주세요.')
         return {'feed': found.url, 'name': found.name, 'home': found.home,
                 'posts': [dict(title=p.title, categories=p.categories) for p in found.posts]}
 
-    @app.post('/api/blogs')
+    @app.post('/api/blogs', dependencies=[Depends(reader)])
     def register(request: Request, data: dict = Depends(body)):
         if data.get('owner') is not True:
             raise feeds.FeedError('직접 운영하는 블로그인지 확인해 주세요.')
@@ -343,7 +384,7 @@ def create_app():
         if not store.allow('register', client(request), 5, 86400):
             raise feeds.FeedError('하루에 등록할 수 있는 횟수를 넘었어요. 내일 다시 시도해 주세요.')
         found = read(data.get('feed'))
-        return {'name': found.name, 'status': store.register(found, mode, terms, board)}
+        return {'name': found.name, 'status': store.register(found, mode, terms, board, user(request))}
 
     @app.get('/api/manage', dependencies=[Depends(operator)])
     def manage(request: Request):
