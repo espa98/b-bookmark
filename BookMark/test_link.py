@@ -299,3 +299,18 @@ class LoginIconTests(unittest.TestCase):
         css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
         self.assertRegex(css, r'\.links\{[^}]*display:flex')
         self.assertRegex(css, r'\.link\{[^}]*flex-direction:column')
+
+    def test_guide_sits_beside_the_heading_in_small_type(self):
+        html = self.view(self.ME)
+        self.assertIn('<div class="link-head"><h3>로그인 연결</h3>'
+                      '<p>아이콘을 누르면 연결되고, 연결된 아이콘을 다시 누르면 해제돼요.</p></div>', html)
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.link-head\{[^}]*display:flex')
+        self.assertRegex(css, r'\.link-head p\{[^}]*font-size:11px')
+
+    def test_login_links_are_set_apart_from_the_claim_button(self):
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.link-head\{[^}]*margin:36px 0 0')
+
+    def test_logout_button_takes_the_full_width(self):
+        self.assertIn('<button class="line wide" id="user-logout">', self.view(self.ME))

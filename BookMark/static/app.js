@@ -79,7 +79,7 @@ function connectView(me) {
     if (p === me.user) return [cell(`<span class="sns">${icon(p)}</span>`, '기본')]
     return me.providers.includes(p) ? [cell(`<a class="sns" href="/login/${p}?link=1" title="${providers[p]} 연결">${icon(p)}</a>`, '')] : []
   })
-  return `<h3>로그인 연결</h3><p>아이콘을 누르면 연결되고, 연결된 아이콘을 다시 누르면 해제돼요.</p>
+  return `<div class="link-head"><h3>로그인 연결</h3><p>아이콘을 누르면 연결되고, 연결된 아이콘을 다시 누르면 해제돼요.</p></div>
     <div class="links">${cells.join('')}</div>`
 }
 function accountView(me) {
@@ -96,7 +96,7 @@ function accountView(me) {
     ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}
     <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : '<p>아직 등록하지 않았다면 먼저 등록해 주세요.</p>'}<div class="address"><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label>${add}</div><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     ${connectView(me)}
-    <button class="line" id="user-logout">로그아웃</button>`
+    <button class="line wide" id="user-logout">로그아웃</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
 }
 const kinds = {request: '요청', bug: '오류', etc: '기타'}
