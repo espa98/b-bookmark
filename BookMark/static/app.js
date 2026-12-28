@@ -375,7 +375,7 @@ async function checkGone(link) {
   const all = [...(data?.posts || []), ...shelf.posts, ...Object.values(saved)]
   const title = all.find(p => p.link === link)?.title
   open('gone')
-  $('#gone-message').textContent = `${title ? `‘${title}’ 글은` : '이 글은'} 원 블로그에서 삭제되었습니다. BookMark에서도 삭제합니다.`
+  $('#gone-message').textContent = `${title ? `‘${title}’ 글은` : '이 글은'} 원 블로그에서 삭제되었어요. BookMark에서도 삭제됩니다!`
   for (const view of [data, shelf]) if (view?.posts) view.posts = view.posts.filter(p => p.link !== link)
   delete saved[link]
   keepSaved()
