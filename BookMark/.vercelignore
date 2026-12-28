@@ -15,3 +15,5 @@ test_leave.py
 test_privacy.py
 test_block.py
 test_menu.py
+test_saved.py
+test_gone.py

@@ -21,6 +21,11 @@ const boards = {
   craft: ['창작체험', '책 관련 체험 행사 소식을 만나 보세요.', '아직 올라온 창작체험이 없어요. 첫 체험 소식이나 후기를 가져와 주세요.']
 }
 
+// 저장한 글의 분류. 메뉴에 '기타'를 더한 것이다.
+const folderNames = {...Object.fromEntries(Object.entries(boards).map(([k, [n]]) => [k, n])), etc: '기타'}
+// 분류를 고르기 전에 저장한 글은 원래 속한 메뉴에 둔다.
+function folderOf(p) { return folderNames[p.folder] ? p.folder : (p.boards || []).find(k => boards[k]) || 'etc' }
+
 let account = {user: null, providers: [], blogs: []}
 let tab = 'posts', manage = null, data = null, failed = false, current = []
 // 로그인하면 내 서재를 먼저 보여준다.
@@ -53,7 +58,7 @@ function postRow(p, i) {
   return `<article class="row"><a target="_blank" rel="noopener" data-post href="${esc(p.link)}">
     <div class="meta"><span class="avatar" aria-hidden="true">${esc([...p.name][0] || '책')}</span>${esc(p.name)}<small>· ${date(p.published)}</small>${p.sponsored ? '<span class="tag">협찬 표시 있음</span>' : ''}${menuTags(p.boards)}</div>
     <h2>${esc(p.title)}${icon('arrow')}</h2><p>${esc(p.summary)}</p></a>
-    <button data-save="${i}" class="save ${saved[p.link] ? 'saved' : ''}" aria-pressed="${!!saved[p.link]}" aria-label="글 저장">${icon('save')}</button></article>`
+    ${tab === 'saved' ? `<button type="button" class="line refile" data-refile="${i}">${folderNames[folderOf(p)]} ▾</button>` : ''}<button data-save="${i}" class="save ${saved[p.link] ? 'saved' : ''}" aria-pressed="${!!saved[p.link]}" aria-label="글 저장">${icon('save')}</button></article>`
 }
 // 승인 대기 중인 블로그에서 올라갈 글을 확인하는 목록.
 const waitingList = posts => `<ul class="waiting">${posts.map(p => `<li><a target="_blank" rel="noopener" href="${esc(p.link)}">${esc(p.title)}</a></li>`).join('')}</ul>`
@@ -117,6 +122,27 @@ function feedbackList(items, operator) {
       <textarea maxlength="1000" rows="3" placeholder="답변" aria-label="답변">${esc(i.reply)}</textarea><button class="line" data-feedback-answer="${i.id}">답변 저장</button>`
     : `${i.reply ? `<p class="text answer"><b>답변</b> ${esc(i.reply)}</p>` : ''}<button class="line" data-feedback-delete="${i.id}">삭제</button>`}</article>`).join('')
 }
+function keepSaved() {
+  try { localStorage[savedKey()] = JSON.stringify(saved) } catch {}
+  render()
+}
+// 분류를 고르고 있는 글.
+let filing = null
+// 저장한 글에서 보고 있는 분류. 빈 값은 전체.
+let folder = ''
+function openFolder(p) {
+  filing = p
+  open('folder')
+  // 지금 분류(저장 전이면 글이 속한 메뉴)를 맨 앞에 둔다.
+  const now = folderOf(p)
+  $('#folder-choices').innerHTML = [now, ...Object.keys(folderNames).filter(k => k !== now)]
+    .map(k => `<button type="button" class="${k === now ? 'solid' : 'line'} wide" data-file="${k}" aria-pressed="${k === now}">${folderNames[k]}</button>`).join('')
+}
+function file(name) {
+  saved[filing.link] = {...filing, folder: name}
+  dialog.close()
+  keepSaved()
+}
 function render() {
   const q = $('#query').value.trim().toLowerCase()
   document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('on', e.dataset.tab === tab))
@@ -127,11 +153,15 @@ function render() {
   if (board) { $('#board h2').textContent = board[0]; $('#board p').textContent = board[1] }
   document.querySelectorAll('[data-scope]').forEach(e => e.classList.toggle('on', e.dataset.scope === scope))
   const view = onShelf() ? shelf : data
-  const source = tab === 'saved' ? Object.values(saved).reverse() : !data ? []
+  $('#folders').hidden = tab !== 'saved'
+  $('#folders').innerHTML = [['', '전체'], ...Object.entries(folderNames)]
+    .map(([k, n]) => `<button type="button" class="line${k === folder ? ' on' : ''}" aria-pressed="${k === folder}" data-filter="${k}">${n}</button>`).join('')
+  const source = tab === 'saved' ? Object.values(saved).reverse().filter(p => !folder || folderOf(p) === folder) : !data ? []
     : board ? view.posts.filter(p => p.boards.includes(tab)) : tab === 'blogs' && manage && !onShelf() ? manage : view[tab]
   current = source.filter(p => [p.name, p.title, p.summary].join(' ').toLowerCase().includes(q))
   const empty = tab !== 'saved' && !data ? (failed ? '글을 불러오지 못했어요. 잠시 후 다시 열어 주세요.' : '불러오는 중…')
     : q ? '검색 결과가 없어요.'
+    : tab === 'saved' && folder ? '이 분류에 저장한 글이 없어요.'
     : tab === 'saved' ? '글 오른쪽의 저장 단추를 누르면 이 브라우저에 저장돼요.'
     : onShelf() ? '내 서재에 아직 글이 없어요. 전체 모음에서 블로그를 담거나 주소로 추가해 주세요.'
     : board ? board[2]
@@ -339,6 +369,17 @@ function countClick(link) {
   try { if (sessionStorage[key]) return; sessionStorage[key] = 1 } catch {}
   fetch('/api/click', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({link})}).catch(() => {})
 }
+// 원본이 삭제된 글은 알리고 최신 글과 저장한 글에서 지운다.
+async function checkGone(link) {
+  try { if (!(await post('/api/check', {link})).gone) return } catch { return }
+  const all = [...(data?.posts || []), ...shelf.posts, ...Object.values(saved)]
+  const title = all.find(p => p.link === link)?.title
+  open('gone')
+  $('#gone-message').textContent = `${title ? `‘${title}’ 글은` : '이 글은'} 원 블로그에서 삭제되었어요. BookMark에서도 삭제할게요.`
+  for (const view of [data, shelf]) if (view?.posts) view.posts = view.posts.filter(p => p.link !== link)
+  delete saved[link]
+  keepSaved()
+}
 function open(name) {
   $('#status').textContent = ''
   $('#content').replaceChildren($('#' + name).content.cloneNode(true))
@@ -511,7 +552,10 @@ function arrive(search) {
 
 document.addEventListener('click', e => {
   const link = e.target.closest('[data-post]')
-  if (link) return countClick(link.getAttribute('href'))
+  if (link) {
+    countClick(link.getAttribute('href'))
+    return checkGone(link.getAttribute('href'))
+  }
   const b = e.target.closest('button')
   // 메뉴를 고르거나 바깥을 누르면 닫는다.
   if (b?.classList.contains('burger')) return toggleMenu(!$('nav').classList.contains('open'))
@@ -538,10 +582,13 @@ document.addEventListener('click', e => {
   if (b.dataset.tab) { select(b.dataset.tab); $('.tools').scrollIntoView({behavior: 'smooth'}) }
   if (b.dataset.save !== undefined) {
     const p = current[b.dataset.save]
-    if (saved[p.link]) delete saved[p.link]; else saved[p.link] = p
-    try { localStorage[savedKey()] = JSON.stringify(saved) } catch {}
-    render()
+    if (!saved[p.link]) return openFolder(p)
+    delete saved[p.link]
+    keepSaved()
   }
+  if (b.dataset.file) file(b.dataset.file)
+  if (b.dataset.filter !== undefined) { folder = b.dataset.filter; render() }
+  if (b.dataset.refile !== undefined) openFolder(current[b.dataset.refile])
   if (b.dataset.pop === 'rss') openRss()
   else if (b.dataset.pop === 'add') openAdd(b.textContent.trim())
   else if (b.dataset.pop === 'shelf-add') openShelfAdd()
@@ -550,7 +597,10 @@ document.addEventListener('click', e => {
 })
 document.addEventListener('auxclick', e => {
   const link = e.button === 1 && e.target.closest('[data-post]')
-  if (link) countClick(link.getAttribute('href'))
+  if (link) {
+    countClick(link.getAttribute('href'))
+    checkGone(link.getAttribute('href'))
+  }
 })
 $('#query').addEventListener('input', render)
 render(); setInterval(refresh, 180000)

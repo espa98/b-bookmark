@@ -495,6 +495,19 @@ def blogs(who=None):
         return [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
 
 
+def collected(link):
+    """모은 글의 저장된 주소. 모은 적이 없으면 None."""
+    with connect() as db:
+        row = db.execute('SELECT link FROM posts WHERE key=%s', (feeds.key(link),)).fetchone()
+    return row and row['link']
+
+
+def hide(link):
+    """목록에서 뺀다. 다시 수집해도 돌아오지 않는다."""
+    with connect() as db:
+        db.execute('UPDATE posts SET hidden=1 WHERE key=%s', (feeds.key(link),))
+
+
 def click(link):
     with connect() as db:
         db.execute(f"""INSERT INTO clicks SELECT posts.key,%s::text,1 FROM posts JOIN blogs ON blogs.id=blog

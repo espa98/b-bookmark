@@ -50,6 +50,8 @@ label:focus-within{border-color:var(--green)}
 .link-head p{margin:0;font-size:11px;letter-spacing:-.3px}
 #claim>p:first-child{font-size:14px}
 .pair{display:flex;gap:8px}
+#folder-choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.refile{align-self:flex-start;white-space:nowrap}
 .leave{display:block;margin:14px auto 0;background:none;border:0;color:var(--quiet);font-size:13px;text-decoration:underline;cursor:pointer}
 .links{display:flex;flex-wrap:wrap;gap:20px;margin:14px 0 18px}
 .link{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:48px}
@@ -183,7 +185,8 @@ footer button{margin-left:10px;text-decoration:underline;font-size:13px}
 .gate img{width:180px}
 .gate .fine{font-size:13px;color:var(--quiet);line-height:1.7}
 #scope{margin-bottom:8px}
-#scope .on{background:var(--green);border-color:var(--green);color:#fff}
+#folders{margin:14px 0 0}
+#scope .on,#folders .on{background:var(--green);border-color:var(--green);color:#fff}
 #feedback-form textarea,.note textarea{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;font:inherit;border:1px solid #ced6c8;border-radius:9px;resize:vertical}
 #feedback-form label{white-space:nowrap}
 .note{border-top:1px solid #e6e6dd;padding:12px 0}

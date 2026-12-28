@@ -23,6 +23,7 @@
 <div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 등록" data-default="내 블로그 등록">내 블로그 등록</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS 구독</button></div></section>
 <div id="scope" class="actions" hidden><button class="line" data-scope="mine">내 서재</button><button class="line" data-scope="all">전체 모음</button><button class="line push" data-pop="shelf-add">주소로 추가</button></div>
 <div class="tools"><button data-tab="posts"><span data-icon="list"></span>최신 글</button><button data-tab="saved"><span data-icon="save"></span>저장한 글</button><label class="push search"><span data-icon="search"></span><input id="query" type="search" placeholder="글 제목, 블로그 검색" aria-label="글 제목, 블로그 검색"></label></div>
+<div id="folders" class="actions" hidden></div>
 <p id="notice" role="status"></p>
 <div id="board" hidden><h2></h2><p></p><div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 가져오기" data-default="블로그 가져오기">블로그 가져오기</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS로 나누기</button></div></div>
 <section id="list"></section>
@@ -65,6 +66,12 @@
 <textarea name="body" required maxlength="1000" rows="4" placeholder="내용(1,000자까지)" aria-label="의견 내용"></textarea><button class="solid wide">보내기</button></form>
 <h3>내가 남긴 의견</h3><div id="feedback-list"></div>
 <section id="feedback-operator" hidden><h3></h3><div id="feedback-all"></div></section></template>
+
+<template id="folder"><h2 id="dialog-title">어디에 저장할까요?</h2>
+<div id="folder-choices"></div></template>
+
+<template id="gone"><h2 id="dialog-title">삭제된 글이에요</h2>
+<p id="gone-message"></p></template>
 
 <template id="pick"><h2 id="dialog-title"></h2>
 <form id="register">

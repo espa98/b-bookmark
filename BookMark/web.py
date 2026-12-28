@@ -576,6 +576,15 @@ def create_app():
         store.remove(blog_id)
         return Response(status_code=204)
 
+    @app.post('/api/check', dependencies=[Depends(reader)])
+    def check(request: Request, data: dict = Depends(body)):
+        link = data.get('link')
+        # 아무 주소나 대신 열어 주지 않도록, 모아 둔 글의 주소만 확인한다.
+        link = isinstance(link, str) and len(link) <= 2048 and store.collected(link)
+        if gone := bool(link) and store.allow('check', client(request), 60, 3600) and feeds.gone(link):
+            store.hide(link)
+        return {'gone': gone}
+
     @app.post('/api/click')
     def click(request: Request, data: dict = Depends(body)):
         link = data.get('link')

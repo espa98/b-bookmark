@@ -304,6 +304,19 @@ def attempt(url):
         return None
 
 
+def gone(link):
+    """원본 글이 없어졌는지. 접속 실패처럼 알 수 없는 경우는 있는 것으로 본다."""
+    # 네이버 PC 주소는 없는 글에도 200을 돌려주므로 모바일 주소로 묻는다.
+    link = re.sub(r'^(https?://)blog\.naver\.com/', r'\1m.blog.naver.com/', link)
+    try:
+        download(link)
+    except ValueError as e:
+        return str(e) in ('HTTP 404', 'HTTP 410')
+    except (OSError, http.client.HTTPException):
+        return False
+    return False
+
+
 def rules(terms, board=''):
     """(분류나 단어, 메뉴) 짝 목록. 메뉴 없이 글자만 있으면 블로그의 메뉴를 쓴다."""
     return [(t, board) if isinstance(t, str) else (t[0], t[1]) for t in terms]
