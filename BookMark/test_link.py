@@ -314,3 +314,11 @@ class LoginIconTests(unittest.TestCase):
 
     def test_logout_button_takes_the_full_width(self):
         self.assertIn('<button class="line wide" id="user-logout">', self.view(self.ME))
+
+    def test_blog_address_follows_the_name_in_parentheses(self):
+        blog = dict(id=7, name='책방', home='https://a.kr/?x=1&y=2', status='public')
+        row = '<b>책방</b> (https://a.kr/?x=1&amp;y=2)</a>'
+        for field in ('blogs', 'unverified'):
+            me = dict(user='google', providers=['google'], blogs=[])
+            me[field] = [blog]
+            self.assertIn(row, self.view(me))
