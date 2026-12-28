@@ -16,7 +16,7 @@ import feeds
 HALF_HOUR = 1800
 # 글을 올릴 수 있는 메뉴. 빈 값은 책 글(피드에만 보임)이다.
 BOARDS = {'talk': '북토크', 'author': '작가만남', 'club': '독서모임', 'curation': '큐레이션', 'craft': '창작체험'}
-TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback')
+TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blogs(
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, feed TEXT NOT NULL, home TEXT NOT NULL, name TEXT NOT NULL,
@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS feedback(
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL,
   replied BIGINT NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS logins(login TEXT PRIMARY KEY, owner TEXT NOT NULL);
 """
 SHOWN = 'posts.hidden=0 AND posts.off=0 AND posts.published IS NOT NULL'
 # 전체 모음과 RSS에 보이는 글
@@ -253,6 +254,48 @@ def drop(who, blog_id):
         # 비공개 블로그는 담은 사람이 없으면 모을 이유가 없다.
         db.execute("DELETE FROM blogs WHERE id=%s AND status='private' AND NOT EXISTS(SELECT 1 FROM shelf WHERE blog=blogs.id)",
                    (blog_id,))
+
+
+def member(login):
+    """이 로그인이 어느 회원의 것인지. 연결한 적이 없으면 로그인 그 자체가 회원이다."""
+    with connect() as db:
+        row = db.execute('SELECT owner FROM logins WHERE login=%s', (login,)).fetchone()
+    return row['owner'] if row else login
+
+
+def link(login, who):
+    """login의 회원을 who 회원에 합친다. 서재, 블로그, 의견과 이미 연결한 다른 로그인도 함께 옮긴다."""
+    with connect() as db:
+        lock(db)
+        row = db.execute('SELECT owner FROM logins WHERE login=%s', (login,)).fetchone()
+        old = row['owner'] if row else login
+        db.execute('UPDATE logins SET owner=%s WHERE owner=%s', (who, old))
+        db.execute('INSERT INTO logins VALUES(%s,%s) ON CONFLICT DO NOTHING', (old, who))
+        db.execute('INSERT INTO shelf SELECT %s::text,blog FROM shelf WHERE owner=%s ON CONFLICT DO NOTHING', (who, old))
+        db.execute('DELETE FROM shelf WHERE owner=%s', (old,))
+        db.execute('UPDATE blogs SET owner=%s WHERE owner=%s', (who, old))
+        db.execute('UPDATE feedback SET owner=%s WHERE owner=%s', (who, old))
+
+
+def connected(who):
+    """who 회원에 연결한 로그인. 회원 자신은 빼고 돌려준다."""
+    with connect() as db:
+        return [r['login'] for r in db.execute('SELECT login FROM logins WHERE owner=%s ORDER BY login', (who,))]
+
+
+def unlink(login, who):
+    with connect() as db:
+        lock(db)
+        db.execute('DELETE FROM logins WHERE login=%s AND owner=%s', (login, who))
+
+
+def holdings(login):
+    """이 로그인의 회원이 가진 자료 수. 합치기 전에 보여준다."""
+    who = member(login)
+    with connect() as db:
+        return db.execute('SELECT (SELECT count(*) FROM shelf WHERE owner=%(who)s) AS shelf,'
+                          '(SELECT count(*) FROM blogs WHERE owner=%(who)s) AS blogs,'
+                          '(SELECT count(*) FROM feedback WHERE owner=%(who)s) AS feedback', dict(who=who)).fetchone()
 
 
 def write_feedback(who, kind, body):

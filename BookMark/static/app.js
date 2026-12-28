@@ -32,6 +32,16 @@ const savedKey = () => account.user ? 'bookmarkSaved:' + account.id : 'bookmarkS
 function loadSaved() {
   saved = {}
   try { saved = JSON.parse(localStorage[savedKey()] || '{}') } catch {}
+  // 연결한 로그인으로 저장해 둔 글도 함께 보이게 옮긴다.
+  for (const {id} of account.logins || []) {
+    const key = 'bookmarkSaved:' + id
+    if (id === account.id || !localStorage[key]) continue
+    try {
+      saved = {...JSON.parse(localStorage[key]), ...saved}
+      localStorage[savedKey()] = JSON.stringify(saved)
+      delete localStorage[key]
+    } catch {}
+  }
 }
 loadSaved()
 
@@ -57,10 +67,26 @@ function blogRow(b) {
 }
 const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
 // 로그인 창의 내용. 로그인 전에는 쓸 수 있는 로그인 단추만 보여준다.
+// 아직 연결하지 않은 곳의 단추.
+function connectView(me) {
+  const logins = me.logins || []
+  const rest = me.providers.filter(p => p !== me.user && !logins.some(i => i.provider === p))
+  return `<h3>로그인 연결</h3><p>연결해 두면 어느 쪽으로 로그인해도 같은 서재가 열려요.</p>
+    ${logins.map(i => `<div class="mine"><b>${providers[i.provider]}</b>${i.main ? '<small>기본</small>' : `<button class="line" data-unlink="${i.id}">연결 해제</button>`}</div>`).join('')}
+    ${rest.map(p => `<a class="login ${p}" href="/login/${p}?link=1">${providers[p]} 연결</a>`).join('')}`
+}
 function accountView(me) {
+  if (me.pending) {
+    const {provider, shelf, blogs, feedback} = me.pending
+    return `<p><b>${providers[provider]} 계정을 지금 계정에 연결할까요?</b></p>
+    <p>그 계정의 서재 ${shelf}곳, 내 블로그 ${blogs}곳, 의견 ${feedback}건이 지금 계정으로 합쳐져요. 연결을 해제해도 다시 나뉘지 않아요.</p>
+    <p>여럿이 쓰는 PC라면 내 계정이 맞는지 꼭 확인해 주세요.</p>
+    <button class="solid wide" data-link="confirm">연결하기</button><button class="line" data-link="cancel">취소</button>`
+  }
   if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
     ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
     <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p><p>아직 등록하지 않았다면 먼저 등록해 주세요. <button type="button" class="line" data-pop="add">블로그 등록</button></p><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
+    ${connectView(me)}
     <button class="line" id="user-logout">로그아웃</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
 }
@@ -238,6 +264,12 @@ async function openFeedback() {
   account.news = false
   $('#feedback-menu').textContent = '의견'
 }
+// 연결하기, 취소, 연결 해제. 끝나면 로그인 창을 다시 그린다.
+async function changeLink(url, body, button) {
+  button.disabled = true
+  try { await post(url, body); await refresh(); openAccount() }
+  catch (e) { $('#status').textContent = e.message; button.disabled = false }
+}
 async function removeMine(id, button) {
   // 되돌릴 수 없으므로 한 번 더 눌러야 지운다.
   if (!button.dataset.sure) {
@@ -412,6 +444,8 @@ function select(name) { tab = name; $('#query').value = ''; render() }
 function arrive(search) {
   const query = new URLSearchParams(search)
   if (query.get('login') === 'failed') $('#notice').textContent = '로그인하지 못했어요. 다시 시도해 주세요.'
+  if (query.get('link') === 'same') $('#notice').textContent = '이미 연결되어 있는 계정이에요.'
+  if (query.get('link') === 'confirm') return openAccount()
   if (query.get('tab') !== 'blogs') return
   select('blogs')
   openAccount()
@@ -430,6 +464,8 @@ document.addEventListener('click', e => {
   if (b.dataset.approve) approve(b.dataset.approve, b)
   if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
   if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
+  if (b.dataset.link) changeLink(b.dataset.link === 'confirm' ? '/api/link' : '/api/link/cancel', {}, b)
+  if (b.dataset.unlink) changeLink('/api/unlink', {id: b.dataset.unlink}, b)
   if (b.dataset.feedbackDelete) removeFeedback(b.dataset.feedbackDelete, b)
   if (b.dataset.feedbackAnswer) answerFeedback(b.dataset.feedbackAnswer, b)
   if (b.dataset.scope) { scope = b.dataset.scope; render() }

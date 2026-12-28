@@ -1,0 +1,223 @@
+"""구글·카카오·네이버 로그인을 한 회원으로 연결한다."""
+import json
+import shutil
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+import auth
+import store
+import test_bookmark as base
+import test_login
+from test_bookmark import URL, client
+from test_login import BASE
+
+
+class LinkTests(unittest.TestCase):
+    temporary_database = base.SiteTests.temporary_database
+    fail_404 = staticmethod(base.SiteTests.fail_404)
+    setUp = test_login.LoginTests.setUp
+    login = test_login.LoginTests.login
+    me = test_login.LoginTests.me
+
+    def connect(self, provider='kakao', number='2002', web=None):
+        """로그인한 채로 다른 곳을 연결하러 다녀온다."""
+        web = web or self.web
+        profiles = {'google': {'sub': number}, 'kakao': {'id': int(number)},
+                    'naver': {'response': {'id': number}}}
+        start = web.get(f'{BASE}/login/{provider}?link=1', follow_redirects=False)
+        state = parse_qs(urlsplit(start.headers['location']).query)['state'][0]
+        with patch.object(auth, 'fetch', lambda url, data=None, headers=None:
+                          {'access_token': 'token'} if data else profiles[provider]):
+            return web.get(f'{BASE}/login/{provider}/callback?code=abc&state={state}', follow_redirects=False)
+
+    def test_connecting_asks_before_merging(self):
+        self.login()
+        before = self.me()['id']
+        res = self.connect()
+        self.assertEqual(res.headers['location'], '/?link=confirm')
+        self.assertEqual((self.me()['user'], self.me()['id']), ('google', before))
+
+    def another(self, provider='kakao', number='2002'):
+        web = client(self.web.app, '203.0.113.9')
+        self.login(provider, number, web=web)
+        return web
+
+    def confirm(self, web=None):
+        return (web or self.web).post(BASE + '/api/link', json={})
+
+    def link(self, provider='kakao', number='2002', web=None):
+        self.connect(provider, number, web)
+        self.assertEqual(self.confirm(web).status_code, 204)
+
+    def test_connected_login_becomes_the_same_member(self):
+        self.login()
+        mine = self.me()['id']
+        self.link()
+        other = self.another()
+        self.assertEqual((self.me(other)['id'], self.me(other)['user']), (mine, 'kakao'))
+
+    def register(self, web=None):
+        return (web or self.web).post(BASE + '/api/blogs', json=dict(feed=URL, mode='category', terms=['책'], owner=True))
+
+    def shelf(self, web=None):
+        return [b['name'] for b in (web or self.web).get(BASE + '/api/shelf').json()['blogs']]
+
+    def test_shelves_are_merged(self):
+        other = self.another()
+        self.register(other)
+        self.login()
+        self.link()
+        self.assertEqual((self.shelf(), self.shelf(other)), (['책방'], ['책방']))
+
+    def test_blog_ownership_moves(self):
+        other = self.another()
+        self.register(other)
+        blog = other.get(BASE + '/api/feed').json()['blogs'][0]['id']
+        store.own(blog, 'kakao:2002')
+        self.login()
+        self.link()
+        self.assertEqual([b['id'] for b in self.me()['blogs']], [blog])
+
+    def test_feedback_moves(self):
+        other = self.another()
+        other.post(BASE + '/api/feedback', json=dict(kind='bug', body='안 돼요'))
+        self.login()
+        self.link()
+        self.assertEqual([i['body'] for i in self.web.get(BASE + '/api/feedback').json()['items']], ['안 돼요'])
+
+    def test_an_already_connected_group_moves_together(self):
+        kakao = self.another()
+        self.link('naver', '3003', web=kakao)
+        self.login()
+        self.link()
+        naver = self.another('naver', '3003')
+        self.assertEqual(self.me(naver)['id'], self.me()['id'])
+
+    def test_connecting_the_same_member_changes_nothing(self):
+        other = self.another()
+        self.register(other)
+        self.login()
+        self.link()
+        self.assertEqual(self.connect().headers['location'], '/?link=same')
+        self.connect('google', '1001')
+        self.assertEqual(self.confirm().status_code, 400)
+        self.assertEqual(self.shelf(), ['책방'])
+
+    def test_pending_connection_is_not_passed_to_the_next_person(self):
+        self.login()
+        self.connect()
+        # 공용 PC에서 확인하지 않은 채 다른 사람이 로그인한다.
+        self.login(number='5005')
+        self.assertEqual(self.confirm().status_code, 400)
+
+    def test_confirmation_shows_what_will_move(self):
+        other = self.another()
+        self.register(other)
+        other.post(BASE + '/api/feedback', json=dict(kind='bug', body='안 돼요'))
+        self.login()
+        self.assertIsNone(self.me()['pending'])
+        self.connect()
+        self.assertEqual(self.me()['pending'], dict(provider='kakao', shelf=1, blogs=0, feedback=1))
+
+    def test_cancelling_forgets_the_pending_login(self):
+        self.login()
+        self.connect()
+        self.assertEqual(self.web.post(BASE + '/api/link/cancel', json={}).status_code, 204)
+        self.assertIsNone(self.me()['pending'])
+
+    def test_connected_logins_are_listed_without_member_numbers(self):
+        self.login()
+        self.link()
+        logins = self.me()['logins']
+        self.assertEqual([(i['provider'], i['main']) for i in logins], [('google', True), ('kakao', False)])
+        self.assertEqual(logins[0]['id'], self.me()['id'])
+        self.assertNotIn('2002', str(logins))
+
+    def test_disconnected_login_is_its_own_member_again(self):
+        self.login()
+        self.link()
+        other = self.another()
+        self.register()
+        kakao = self.me()['logins'][1]['id']
+        self.assertEqual(self.web.post(BASE + '/api/unlink', json={'id': kakao}).status_code, 204)
+        # 자료는 연결해 둔 회원에 남는다.
+        self.assertEqual((self.shelf(), self.shelf(other), len(self.me()['logins'])), (['책방'], [], 1))
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node.js가 있어야 화면 코드를 시험합니다.')
+class LinkScreenTests(unittest.TestCase):
+    browse = base.ScreenTests.browse
+
+    def view(self, me):
+        return self.browse(f'console.log(JSON.stringify(page.accountView({json.dumps(me)})))')
+
+    def test_offers_to_connect_the_other_providers(self):
+        html = self.view(dict(user='google', providers=['google', 'kakao', 'naver'], blogs=[],
+                              logins=[dict(id='a', provider='google', main=True)]))
+        self.assertIn('href="/login/kakao?link=1"', html)
+        self.assertIn('href="/login/naver?link=1"', html)
+        self.assertNotIn('/login/google', html)
+
+    def test_connected_logins_can_be_disconnected(self):
+        html = self.view(dict(user='google', providers=['google', 'kakao'], blogs=[],
+                              logins=[dict(id='a', provider='google', main=True), dict(id='b', provider='kakao', main=False)]))
+        self.assertIn('data-unlink="b"', html)
+        self.assertNotIn('data-unlink="a"', html)
+
+    def test_confirmation_comes_first(self):
+        html = self.view(dict(user='google', providers=['google', 'kakao'], blogs=[], logins=[],
+                              pending=dict(provider='kakao', shelf=2, blogs=1, feedback=3)))
+        for part in ('카카오', '서재 2곳', '내 블로그 1곳', '의견 3건', 'data-link="confirm"', 'data-link="cancel"'):
+            self.assertIn(part, html)
+        self.assertNotIn('id="claim"', html)
+
+    def test_buttons_send_the_choice(self):
+        sent = self.browse("""
+const press = dataset => handlers.click({target: {closest: s => s === 'button' ? {dataset, classList: {contains: () => false}} : null}})
+press({link: 'confirm'})
+press({link: 'cancel'})
+press({unlink: 'b'})
+setTimeout(() => console.log(JSON.stringify(sent)), 50)
+""")
+        self.assertEqual(sent, [['/api/link', '{}'], ['/api/link/cancel', '{}'], ['/api/unlink', '{"id":"b"}']])
+
+    def test_returning_from_connecting(self):
+        confirm, same = self.browse("""
+let opened = 0
+page.openAccount = () => opened++
+const notice = {}
+const find = page.document.querySelector
+page.document.querySelector = s => s === '#notice' ? notice : find(s)
+page.URLSearchParams = URLSearchParams
+page.arrive('?link=confirm')
+const first = [opened, notice.textContent || '']
+page.arrive('?link=same')
+console.log(JSON.stringify([first, [opened, notice.textContent]]))
+""")
+        self.assertEqual(confirm, [1, ''])
+        self.assertEqual(same[0], 1)
+        self.assertIn('이미 연결', same[1])
+
+    def test_posts_saved_under_a_connected_login_are_kept(self):
+        mine, other = self.browse("""
+page.localStorage['bookmarkSaved:a'] = JSON.stringify({x: {link: 'x'}})
+page.localStorage['bookmarkSaved:b'] = JSON.stringify({y: {link: 'y'}})
+vm.runInContext("account = {user: 'google', id: 'a', logins: [{id: 'a'}, {id: 'b'}]}; loadSaved()", page)
+console.log(JSON.stringify([Object.keys(JSON.parse(page.localStorage['bookmarkSaved:a'])).sort(),
+  page.localStorage['bookmarkSaved:b'] || null]))
+""")
+        self.assertEqual((mine, other), (['x', 'y'], None))
+
+
+class LinkNoticeTests(unittest.TestCase):
+    temporary_database = base.SiteTests.temporary_database
+    fail_404 = staticmethod(base.SiteTests.fail_404)
+    setUp = test_login.LoginTests.setUp
+
+    def test_login_page_explains_connecting(self):
+        self.assertIn('다른 로그인을 연결', self.web.get(BASE + '/').text)
+
+    def test_privacy_notice_mentions_connected_logins(self):
+        self.assertIn('연결한 로그인', (Path(__file__).parent / 'static' / 'index.html').read_text(encoding='utf-8'))

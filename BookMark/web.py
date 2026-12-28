@@ -246,18 +246,32 @@ def create_app():
         return (os.getenv('PUBLIC_URL') or str(request.base_url)).rstrip('/')
 
     @app.api_route('/login/{provider}', methods=read_only, dependencies=[Depends(offered)])
-    def login_start(provider: str, request: Request):
+    def login_start(provider: str, request: Request, link: str = ''):
         url, state = auth.start(provider, f'{site(request)}/login/{provider}/callback')
         res = RedirectResponse(url, 302)
         # 로그인한 곳에서 돌아올 때도 보내야 하므로 Lax로 둔다.
         res.set_cookie('login_state', state, max_age=600, httponly=True, secure=behind_proxy, samesite='Lax')
+        if link:
+            res.set_cookie('link', '1', max_age=600, httponly=True, secure=behind_proxy, samesite='Lax')
+        else:
+            # 연결을 하다 만 흔적이 평범한 로그인에 섞이지 않게 지운다.
+            res.delete_cookie('link')
         return res
 
-    def user(request):
+    # 연결을 확인받을 때까지 들고 있는 값. 로그인 쿠키로 쓸 수 없게 다른 열쇠로 서명한다.
+    link_signer = TimestampSigner(hmac.new(user_key, b'link', 'sha256').digest())
+
+    def signed_login(request):
+        """이번에 로그인한 곳과 그곳의 번호."""
         try:
             return user_signer.unsign(request.cookies.get('user', ''), max_age=USER_SECONDS).decode()
         except BadSignature:
             return None
+
+    def user(request):
+        """로그인한 회원. 연결을 바꾸면 다른 기기에 남은 쿠키에도 바로 적용된다."""
+        login = signed_login(request)
+        return login and store.member(login)
 
     @app.api_route('/login/{provider}/callback', methods=read_only, dependencies=[Depends(offered)])
     def login_callback(provider: str, request: Request, code: str = '', state: str = ''):
@@ -268,18 +282,35 @@ def create_app():
             who = auth.identify(provider, code, state, f'{site(request)}/login/{provider}/callback')
         except (OSError, ValueError, KeyError, TypeError):
             return RedirectResponse('/?login=failed', 302)
+        if request.cookies.get('link') and (current := user(request)):
+            if store.member(who) == current:
+                res = RedirectResponse('/?link=same', 302)
+                res.delete_cookie('pending')
+            else:
+                res = RedirectResponse('/?link=confirm', 302)
+                res.set_cookie('pending', link_signer.sign(json.dumps([current, who])).decode(), max_age=600,
+                               httponly=True, secure=behind_proxy, samesite='Lax')
+            res.delete_cookie('link')
+            return res
         res = RedirectResponse('/?tab=blogs', 302)
         res.set_cookie('user', user_signer.sign(who).decode(), max_age=USER_SECONDS,
                        httponly=True, secure=behind_proxy, samesite='Lax')
         return res
 
+    def hidden(login):
+        return hashlib.sha256(login.encode()).hexdigest()[:16]
+
     @app.api_route('/api/me', methods=read_only)
     def me(request: Request):
-        who = user(request)
+        login, who = signed_login(request), user(request)
         # 브라우저가 사용자를 구분하는 값. 회원 번호는 그대로 보내지 않는다.
-        uid = who and hashlib.sha256(who.encode()).hexdigest()[:16]
-        return {'user': who and who.split(':')[0], 'id': uid, 'providers': auth.configured(),
+        uid = who and hidden(who)
+        logins = [who, *store.connected(who)] if who else []
+        waiting = who and pending(request, who)
+        return {'user': login and login.split(':')[0], 'id': uid, 'providers': auth.configured(),
+                'pending': waiting and {'provider': waiting.split(':')[0], **store.holdings(waiting)},
                 'blogs': store.owned(who) if who else [],
+                'logins': [{'id': hidden(i), 'provider': i.split(':')[0], 'main': i == who} for i in logins],
                 'news': bool(who) and store.news(who)}
 
     def reader(request: Request):
@@ -301,6 +332,36 @@ def create_app():
         res = Response(status_code=204)
         res.delete_cookie('user', httponly=True, secure=behind_proxy, samesite='Lax')
         return res
+
+    def pending(request, who):
+        """who가 인증해 두고 아직 확인하지 않은 로그인."""
+        try:
+            asked, login = json.loads(link_signer.unsign(request.cookies.get('pending', ''), max_age=600))
+        except BadSignature:
+            return None
+        return login if asked == who else None
+
+    @app.post('/api/link', dependencies=[Depends(body)])
+    def link_confirm(request: Request, who: str = Depends(member)):
+        if not (login := pending(request, who)):
+            raise feeds.FeedError('연결할 로그인을 다시 인증해 주세요.')
+        store.link(login, who)
+        res = Response(status_code=204)
+        res.delete_cookie('pending', httponly=True, secure=behind_proxy, samesite='Lax')
+        return res
+
+    @app.post('/api/link/cancel', dependencies=[Depends(body)])
+    def link_cancel():
+        res = Response(status_code=204)
+        res.delete_cookie('pending', httponly=True, secure=behind_proxy, samesite='Lax')
+        return res
+
+    @app.post('/api/unlink')
+    def unlink(who: str = Depends(member), data: dict = Depends(body)):
+        for login in store.connected(who):
+            if hidden(login) == data.get('id'):
+                store.unlink(login, who)
+        return Response(status_code=204)
 
     @app.post('/api/my/claim')
     def claim(request: Request, who: str = Depends(member), data: dict = Depends(body)):

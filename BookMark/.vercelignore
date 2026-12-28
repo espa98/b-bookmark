@@ -9,3 +9,4 @@ start.cmd
 
 test_shelf.py
 test_feedback.py
+test_link.py
