@@ -364,6 +364,16 @@ def create_app():
                 store.unlink(login, who)
         return Response(status_code=204)
 
+    @app.post('/api/user/leave')
+    def leave(who: str = Depends(member), data: dict = Depends(body)):
+        if data.get('confirm') is not True:
+            raise feeds.FeedError('탈퇴 확인이 필요해요.')
+        store.leave(who, data.get('blogs') is True)
+        res = Response(status_code=204)
+        for cookie in ('user', 'pending'):
+            res.delete_cookie(cookie, httponly=True, secure=behind_proxy, samesite='Lax')
+        return res
+
     @app.post('/api/my/claim')
     def claim(request: Request, who: str = Depends(member), data: dict = Depends(body)):
         allow_claim(request)

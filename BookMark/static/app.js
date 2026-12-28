@@ -96,8 +96,16 @@ function accountView(me) {
     ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b> (${esc(b.home)})</a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}
     <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : '<p>아직 등록하지 않았다면 먼저 등록해 주세요.</p>'}<div class="address"><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label>${add}</div><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     ${connectView(me)}
-    <button class="line wide" id="user-logout">로그아웃</button>`
+    <button class="line wide" id="user-logout">로그아웃</button>
+    <button type="button" class="leave" data-leave="ask">회원 탈퇴</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
+}
+// 탈퇴는 되돌릴 수 없으므로 지워지는 것을 보여주고 한 번 더 누르게 한다.
+function leaveView(me) {
+  return `<p><b>정말 탈퇴할까요? 되돌릴 수 없어요.</b></p>
+    <p>내 서재, 남긴 의견과 답변, 로그인 연결, 이 브라우저에 저장한 글이 지워져요.</p>
+    ${me.blogs.length ? '<label class="choice"><input type="checkbox" id="leave-blogs">내 블로그도 모음에서 내리기</label><p>체크하지 않으면 블로그와 글은 모음에 남고, 내 계정과의 관계만 지워져요.</p>' : ''}
+    <button class="solid wide" data-leave="do">탈퇴하기</button><button class="line wide" data-leave="cancel">취소</button>`
 }
 const kinds = {request: '요청', bug: '오류', etc: '기타'}
 const states = {new: '접수', reviewing: '검토 중', done: '반영', hold: '보류'}
@@ -308,6 +316,16 @@ async function removeMine(id, button) {
     await refresh(); openAccount()
   } catch (e) { $('#status').textContent = e.message; button.disabled = false }
 }
+async function leave(step, button) {
+  if (step === 'ask') return $('#account-body').innerHTML = leaveView(account)
+  if (step === 'cancel') return openAccount()
+  button.disabled = true
+  try {
+    await post('/api/user/leave', {confirm: true, blogs: !!$('#leave-blogs')?.checked})
+    for (const id of [account.id, ...(account.logins || []).map(i => i.id)]) delete localStorage['bookmarkSaved:' + id]
+    location.reload?.()
+  } catch (e) { $('#status').textContent = e.message; button.disabled = false }
+}
 async function logout() {
   try {
     await post('/api/user/logout', {})
@@ -500,6 +518,7 @@ document.addEventListener('click', e => {
   if (b.dataset.drop) change(`/api/shelf/${b.dataset.drop}/delete`, b)
   if (b.id === 'operator') operatorClick()
   if (b.id === 'user-logout') logout()
+  if (b.dataset.leave) leave(b.dataset.leave, b)
   if (b.id === 'account') openAccount()
   if (b.dataset.tab) { select(b.dataset.tab); $('.tools').scrollIntoView({behavior: 'smooth'}) }
   if (b.dataset.save !== undefined) {

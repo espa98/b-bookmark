@@ -388,6 +388,21 @@ def unverified(who):
         return db.execute("SELECT id,name,home,status FROM blogs WHERE registrant=%s AND owner='' ORDER BY id", (who,)).fetchall()
 
 
+def leave(who, remove_blogs):
+    """탈퇴한 회원의 자료를 지운다."""
+    with connect() as db:
+        lock(db)
+        if remove_blogs:
+            db.execute('DELETE FROM blogs WHERE owner=%s', (who,))
+        db.execute("UPDATE blogs SET owner='' WHERE owner=%s", (who,))
+        db.execute("UPDATE blogs SET registrant='' WHERE registrant=%s", (who,))
+        db.execute('DELETE FROM shelf WHERE owner=%s', (who,))
+        # 비공개 블로그는 담은 사람이 없으면 모을 이유가 없다.
+        db.execute("DELETE FROM blogs WHERE status='private' AND NOT EXISTS(SELECT 1 FROM shelf WHERE blog=blogs.id)")
+        db.execute('DELETE FROM feedback WHERE owner=%s', (who,))
+        db.execute('DELETE FROM logins WHERE owner=%s', (who,))
+
+
 def owns(blog_id, who):
     with connect() as db:
         return db.execute('SELECT 1 FROM blogs WHERE id=%s AND owner=%s', (blog_id, who)).fetchone() is not None

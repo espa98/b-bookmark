@@ -49,6 +49,7 @@ label:focus-within{border-color:var(--green)}
 .link-head h3{margin:0;font-size:16px}
 .link-head p{margin:0;font-size:11px;letter-spacing:-.3px}
 #claim>p:first-child{font-size:14px}
+.leave{display:block;margin:14px auto 0;background:none;border:0;color:var(--quiet);font-size:13px;text-decoration:underline;cursor:pointer}
 .links{display:flex;flex-wrap:wrap;gap:20px;margin:14px 0 18px}
 .link{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:48px}
 .link small{min-height:1.3em;color:var(--quiet)}

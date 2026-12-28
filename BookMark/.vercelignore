@@ -11,3 +11,4 @@ test_shelf.py
 test_feedback.py
 test_link.py
 test_claim.py
+test_leave.py
