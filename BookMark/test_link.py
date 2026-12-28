@@ -322,3 +322,8 @@ class LoginIconTests(unittest.TestCase):
             me = dict(user='google', providers=['google'], blogs=[])
             me[field] = [blog]
             self.assertIn(row, self.view(me))
+
+    def test_claim_guide_uses_14px(self):
+        self.assertIn('<form id="claim"><p>등록한 블로그의 주인임을', self.view(self.ME))
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'#claim>p:first-child\{font-size:14px\}')
