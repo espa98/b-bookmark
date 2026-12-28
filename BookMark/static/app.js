@@ -67,13 +67,20 @@ function blogRow(b) {
 }
 const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
 // 로그인 창의 내용. 로그인 전에는 쓸 수 있는 로그인 단추만 보여준다.
-// 아직 연결하지 않은 곳의 단추.
+// 로그인한 곳마다 둥근 아이콘 하나. 누르면 연결하고, 연결된 것을 다시 누르면 해제한다.
 function connectView(me) {
   const logins = me.logins || []
-  const rest = me.providers.filter(p => p !== me.user && !logins.some(i => i.provider === p))
-  return `<h3>로그인 연결</h3><p>연결해 두면 어느 쪽으로 로그인해도 같은 서재가 열려요.</p>
-    ${logins.map(i => `<div class="mine"><b>${providers[i.provider]}</b>${i.main ? '<small>기본</small>' : `<button class="line" data-unlink="${i.id}">연결 해제</button>`}</div>`).join('')}
-    ${rest.map(p => `<a class="login ${p}" href="/login/${p}?link=1">${providers[p]} 연결</a>`).join('')}`
+  const icon = p => `<img src="/static/${p}.svg" alt="${providers[p]}">`
+  const cell = (button, state) => `<div class="link">${button}<small>${state}</small></div>`
+  const cells = Object.keys(providers).flatMap(p => {
+    const mine = logins.filter(i => i.provider === p)
+    if (mine.length) return mine.map(i => i.main ? cell(`<span class="sns">${icon(p)}</span>`, '기본')
+      : cell(`<button class="sns" data-unlink="${i.id}" title="${providers[p]} 연결 해제">${icon(p)}</button>`, '연결'))
+    if (p === me.user) return [cell(`<span class="sns">${icon(p)}</span>`, '기본')]
+    return me.providers.includes(p) ? [cell(`<a class="sns" href="/login/${p}?link=1" title="${providers[p]} 연결">${icon(p)}</a>`, '')] : []
+  })
+  return `<h3>로그인 연결</h3><p>아이콘을 누르면 연결되고, 연결된 아이콘을 다시 누르면 해제돼요.</p>
+    <div class="links">${cells.join('')}</div>`
 }
 function accountView(me) {
   if (me.pending) {
@@ -83,7 +90,7 @@ function accountView(me) {
     <p>여럿이 쓰는 PC라면 내 계정이 맞는지 꼭 확인해 주세요.</p>
     <button class="solid wide" data-link="confirm">연결하기</button><button class="line" data-link="cancel">취소</button>`
   }
-  const add = '<button type="button" class="line" data-pop="add">블로그 추가</button>'
+  const add = '<button type="button" class="solid" data-pop="add">블로그 추가</button>'
   if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
     ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line push" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
     ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}

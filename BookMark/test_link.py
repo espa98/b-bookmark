@@ -245,7 +245,7 @@ class MyBlogScreenTests(unittest.TestCase):
         html = self.mine()
         self.assertEqual(html.count('data-pop="add"'), 1)
         self.assertRegex(html, r'<div class="address"><label><input name="url"[^>]*></label>'
-                               r'<button type="button" class="line" data-pop="add">블로그 추가</button></div>')
+                               r'<button type="button" class="solid" data-pop="add">블로그 추가</button></div>')
 
     def test_blog_buttons_are_on_the_right(self):
         html = self.mine()
@@ -260,3 +260,42 @@ class MyBlogScreenTests(unittest.TestCase):
     def test_address_input_and_add_button_share_a_row(self):
         css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
         self.assertRegex(css, r'\.address\{[^}]*display:flex')
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node.js가 있어야 화면 코드를 시험합니다.')
+class LoginIconTests(unittest.TestCase):
+    browse = base.ScreenTests.browse
+    view = LinkScreenTests.view
+    ME = dict(user='google', providers=['google', 'kakao', 'naver'], blogs=[],
+              logins=[dict(id='a', provider='google', main=True), dict(id='b', provider='kakao', main=False)])
+
+    def icons(self):
+        """연결 상태를 그린 칸들."""
+        return self.view(self.ME).split('<div class="links">')[1].split('<div class="link">')[1:]
+
+    def test_each_provider_is_an_icon_with_its_state_below(self):
+        google, kakao, naver = self.icons()
+        for cell, name in ((google, 'google'), (kakao, 'kakao'), (naver, 'naver')):
+            self.assertIn(f'<img src="/static/{name}.svg"', cell)
+        self.assertIn('<small>기본</small>', google)
+        self.assertIn('<small>연결</small>', kakao)
+        self.assertNotIn('<small>연결</small>', naver)
+
+    def test_clicking_an_icon_connects_or_disconnects(self):
+        google, kakao, naver = self.icons()
+        self.assertNotIn('<button', google)
+        self.assertNotIn('<a ', google)
+        self.assertRegex(kakao, r'<button[^>]*data-unlink="b"[^>]*><img')
+        self.assertRegex(naver, r'<a[^>]*href="/login/naver\?link=1"[^>]*><img')
+
+    def test_icons_are_served_and_round(self):
+        web = client()
+        for name in ('google', 'kakao', 'naver'):
+            res = web.get(f'/static/{name}.svg')
+            self.assertEqual(res.status_code, 200)
+            self.assertIn('<circle', res.text)
+
+    def test_icons_stand_in_a_row_with_the_state_under_each(self):
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.links\{[^}]*display:flex')
+        self.assertRegex(css, r'\.link\{[^}]*flex-direction:column')
