@@ -106,7 +106,7 @@ page.refresh().then(() => {
         asked, message, latest, stored = self.press_post(True)
         self.assertEqual(asked, [['/api/check', '{"link":"https://a.kr/1"}']])
         self.assertIn('‘글1’', message)
-        self.assertIn('삭제할게요', message)
+        self.assertIn('원 블로그에서 삭제되었습니다. BookMark에서도 삭제합니다.', message)
         self.assertEqual(('글1' in latest, '글2' in latest), (False, True))
         self.assertEqual(stored, [['글2', 'etc']])
 
@@ -121,6 +121,19 @@ page.refresh().then(() => {
         window = html.split('<template id="gone">')[-1].split('</template>')[0]
         self.assertIn('id="gone-message"', window)
         self.assertIn('id="dialog-title"', window)
+
+    def test_the_gone_window_has_one_delete_icon_that_closes_it(self):
+        html = (Path(__file__).parent / 'static' / 'index.html').read_text(encoding='utf-8')
+        window = html.split('<template id="gone">')[-1].split('</template>')[0]
+        self.assertEqual((window.count('<svg'), window.count('<button')), (1, 1))
+        self.assertRegex(window, r'<button[^>]*data-dismiss[^>]*><svg[^>]*aria-hidden="true"')
+        closed = self.browse("""
+let closed = 0
+page.document.querySelector('dialog').close = () => closed++
+handlers.click({target: {closest: s => s === 'button' ? {dataset: {dismiss: ''}, classList: {contains: () => false}} : null}})
+console.log(JSON.stringify(closed))
+""")
+        self.assertEqual(closed, 1)
 
 
 if __name__ == '__main__':
