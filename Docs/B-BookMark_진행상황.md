@@ -75,8 +75,8 @@ Vercel 운영(Production) 환경 변수입니다. 값은 Vercel 화면에서만 
 | PC에서 실행 | `start.cmd` |
 | 테스트 (Docker는 테스트 DB와 백업에만 씀) | `docker start bookmark_testdb` 뒤 `.\.venv\Scripts\python.exe -m unittest` |
 | 배포 | `vercel deploy --prod` |
-| 블로그 승인 | 사이트 맨 아래 **운영자 로그인** → 블로그 탭 → **승인** |
-| 블로그 차단 | 같은 화면에서 **거절·차단**. 숨김과 차단 해제는 `.\.venv\Scripts\python.exe admin.py` |
+| 예전 확인 대기 블로그 공개 | 동의를 받은 뒤 `.\.venv\Scripts\python.exe admin.py approve 번호` |
+| 블로그 차단 | 사이트 맨 아래 **운영자 로그인** → 블로그 탭 → **차단**. 숨김과 차단 해제는 `.\.venv\Scripts\python.exe admin.py` |
 | 예약 수집 확인 | `vercel schedules executions list collect` |
 | 백업 | 배포 문서의 "백업" (무료 요금제는 자동 백업 없음) |
 
@@ -96,7 +96,7 @@ Vercel 운영(Production) 환경 변수입니다. 값은 Vercel 화면에서만 
 - [x] 수집 제외 요청 연락처(espa98@gmail.com)와 본인 확인 방법 (기획서 5.7)
 - [x] 개인정보 안내 (화면 맨 아래 "개인정보 안내 · 수집 제외 요청")
 - [ ] 동의받은 블로그만 등록
-- [ ] 확인 대기 중인 블로그 5곳에 동의 요청. 받으면 **승인**, 받지 못하면 **거절·차단** 단추나 `admin.py block 번호`(그때까지 수집은 계속됨)
+- [ ] 확인 대기 중인 블로그 5곳에 동의 요청. 받으면 `admin.py approve 번호`, 받지 못하면 **차단** 단추나 `admin.py block 번호`(그때까지 수집은 계속됨)
 - [ ] Vercel Hobby 요금제의 비상업적 용도 제한 확인
 
 **로그인 필수·내 서재 배포**

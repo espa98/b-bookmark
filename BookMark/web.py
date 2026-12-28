@@ -429,6 +429,8 @@ def create_app():
         if (store.settings(blog_id) or {}).get('status') != 'public':
             raise HTTPException(404)
         with store.connect() as db:
+            store.lock(db)
+            store.check_room(db, who, blog_id)
             store.keep(db, who, blog_id)
         return Response(status_code=204)
 
@@ -473,6 +475,28 @@ def create_app():
     @app.post('/api/feedback/{number:int}/delete', dependencies=[Depends(body)])
     def feedback_delete(number: int, who: str = Depends(member)):
         store.delete_feedback(who, number)
+        return Response(status_code=204)
+
+    @app.api_route('/api/manage/users', methods=read_only, dependencies=[Depends(operator)])
+    def manage_users():
+        # 회원 번호는 그대로 보내지 않는다.
+        rows = store.members()
+        return {'items': [{'id': hidden(r['who']), 'provider': r['who'].split(':')[0],
+                           **{k: r[k] for k in ('shelf', 'limit', 'suspended', 'blogs')}} for r in rows]}
+
+    @app.post('/api/manage/users/{uid}', dependencies=[Depends(operator)])
+    def manage_user(uid: str, data: dict = Depends(body)):
+        who = next((r['who'] for r in store.members() if hidden(r['who']) == uid), None)
+        if not who:
+            raise HTTPException(404)
+        limit = data.get('limit')
+        # bool은 int의 한 종류라 따로 거른다.
+        if limit is not None and (type(limit) is not int or not 0 <= limit <= 100000):
+            raise feeds.FeedError('한도는 0에서 100,000 사이의 숫자로 적어 주세요.')
+        if 'limit' in data:
+            store.set_limit(who, limit)
+        if isinstance(suspended := data.get('suspended'), bool):
+            store.suspend(who, suspended)
         return Response(status_code=204)
 
     @app.api_route('/api/manage/feedback', methods=read_only, dependencies=[Depends(operator)])
@@ -560,9 +584,14 @@ def create_app():
         return {'name': blog['name'], 'mode': blog['mode'], 'board': blog['board'], 'terms': blog['terms'],
                 'posts': [dict(title=p.title, categories=p.categories) for p in posts.values()]}
 
-    @app.post('/api/manage/{blog_id:int}/approve', dependencies=[Depends(managed_blog), Depends(body)])
-    def manage_approve(blog_id: int):
-        store.approve(blog_id)
+    @app.post('/api/manage/{blog_id:int}/hide', dependencies=[Depends(managed_blog), Depends(body)])
+    def manage_hide(blog_id: int):
+        store.hold(blog_id)
+        return Response(status_code=204)
+
+    @app.post('/api/manage/{blog_id:int}/show', dependencies=[Depends(managed_blog), Depends(body)])
+    def manage_show(blog_id: int):
+        store.release(blog_id)
         return Response(status_code=204)
 
     @app.post('/api/manage/{blog_id:int}/block', dependencies=[Depends(managed_blog), Depends(body)])

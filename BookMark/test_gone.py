@@ -48,7 +48,7 @@ class CheckTests(unittest.TestCase):
         self.register()
         # 시험용 download는 pages에 없는 주소에 404를 낸다.
         self.assertEqual(self.check().json(), {'gone': True})
-        self.assertEqual(self.titles(), {'글 0', '글 2'})
+        self.assertEqual(self.titles(), {'글 0', '글 2', '글 3'})
         self.collect()
         self.assertNotIn('글 1', self.titles())
 

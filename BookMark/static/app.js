@@ -105,15 +105,13 @@ function postRow(p, i) {
     <h2>${esc(p.title)}${icon('arrow')}</h2><p>${esc(p.summary)}</p></a>
     ${tab === 'saved' ? `<button type="button" class="line refile" data-refile="${i}">${folderNames[folderOf(p)]} ▾</button>` : ''}<button data-save="${i}" class="save ${saved[p.link] ? 'saved' : ''}" aria-pressed="${!!saved[p.link]}" aria-label="글 저장">${icon('save')}</button></article>`
 }
-// 승인 대기 중인 블로그에서 올라갈 글을 확인하는 목록.
-const waitingList = posts => `<ul class="waiting">${posts.map(p => `<li><a target="_blank" rel="noopener" href="${esc(p.link)}">${esc(p.title)}</a></li>`).join('')}</ul>`
 function keepButton(b) {
   if (!account.user || !b.id) return ''
   return shelf.blogs.some(k => k.id === b.id)
     ? `<button class="line" data-drop="${b.id}">서재에서 빼기</button>` : `<button class="solid" data-keep="${b.id}">서재에 담기</button>`
 }
 function blogRow(b) {
-  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id && b.status ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.status && b.status !== 'public' ? '' : keepButton(b)}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>` : ''}${b.id && b.status ? `<button class="line" data-block="${b.id}">${b.status === 'pending' ? '거절·차단' : '차단'}</button>` : ''}${b.id && b.status === 'pending' ? waitingList(b.waiting || []) : ''}</article>`
+  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.held ? ' · 운영자가 내림' : b.status === 'pending' ? ' · 내 서재에만' : ''}</small></span>${b.id && b.status === 'public' ? `<button class="line" data-hide="${b.id}">내리기</button>` : ''}${b.id && b.held ? `<button class="line" data-show="${b.id}">다시 공개</button>` : ''}${b.id && b.status ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.status && b.status !== 'public' ? '' : keepButton(b)}${b.id && b.status ? `<button class="line" data-block="${b.id}">차단</button>` : ''}</article>`
 }
 const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
 // 로그인 창의 내용. 로그인 전에는 쓸 수 있는 로그인 단추만 보여준다.
@@ -142,7 +140,7 @@ function accountView(me) {
   }
   const add = '<button type="button" class="solid" data-pop="add">블로그 추가</button>'
   if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
-    ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b> (${esc(b.home)})</a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line push" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
+    ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b> (${esc(b.home)})</a>${b.status === 'pending' ? '<small>내 서재에만</small>' : ''}<button class="line push" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
     ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b> (${esc(b.home)})</a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}
     <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : '<p>아직 등록하지 않았다면 먼저 등록해 주세요.</p>'}<div class="address"><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label>${add}</div><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     ${connectView(me)}
@@ -238,6 +236,7 @@ async function refresh() {
     const button = $('#operator')
     button.hidden = !(m.status === 401 || mine?.session)
     button.textContent = mine ? '로그아웃' : '운영자 로그인'
+    $('#members').hidden = !manage
     const who = await fetch('/api/me').catch(() => ({}))
     if (who.ok) account = {user: null, providers: [], blogs: [], ...await who.json()}
     $('#account').hidden = !(account.user || account.providers.length)
@@ -486,15 +485,29 @@ async function openEdit(id, button, base = '/api/manage') {
   } catch (e) { $('#notice').textContent = e.message; if (dialog.open) $('#status').textContent = e.message }
   button.disabled = false; button.textContent = '메뉴 수정'
 }
-async function approve(id, button) {
-  button.disabled = true; button.textContent = '승인하는 중…'
-  $('#notice').textContent = ''
+// 운영자가 보는 사용자 목록. 회원은 로그인한 곳과 알아볼 수 없게 바꾼 값으로만 구분한다.
+function memberList(items) {
+  return items.map(u => `<article class="note"><p class="meta"><span class="tag">${providers[u.provider] || esc(u.provider)} ${esc(u.id.slice(0, 6))}</span>${u.suspended ? '<span class="tag">정지</span>' : ''}<small>서재 ${u.shelf} / ${u.limit}곳</small></p>
+    <p class="text">등록한 블로그: ${u.blogs.map(esc).join(', ') || '없음'}</p>
+    <div class="actions"><input id="limit-${u.id}" type="number" min="0" max="100000" placeholder="${u.limit}" aria-label="개인 한도(비우면 기본값)"><button class="line" data-limit="${u.id}">한도 저장</button>${u.suspended
+    ? `<button class="line" data-resume="${u.id}">정지 해제</button>` : `<button class="line" data-suspend="${u.id}">이용 정지</button>`}</div></article>`).join('') || '<p class="empty">아직 블로그를 담은 사용자가 없어요.</p>'
+}
+async function showMembers() {
   try {
-    await post(`/api/manage/${id}/approve`, {})
-    $('#notice').textContent = '블로그를 승인했어요. 이제 글이 공개돼요.'
-    await refresh()
-  } catch (e) { $('#notice').textContent = e.message }
-  button.disabled = false; button.textContent = '승인'
+    const r = await fetch('/api/manage/users')
+    if (!r.ok) throw Error('사용자 목록을 불러오지 못했어요.')
+    $('#member-list').innerHTML = memberList((await r.json()).items)
+  } catch (e) { $('#status').textContent = e.message }
+}
+function openMembers() {
+  open('members')
+  showMembers()
+}
+async function changeMember(id, change) {
+  try {
+    await post(`/api/manage/users/${id}`, change)
+    await showMembers()
+  } catch (e) { $('#status').textContent = e.message }
 }
 async function block(id, button) {
   // 되돌릴 수 없으므로 한 번 더 눌러야 차단한다.
@@ -563,7 +576,7 @@ function openPick(found, board, editing, base) {
     if (!mode) return $('#preview').replaceChildren()
     const rows = found.posts.map(p => [p, targets(p, list)])
     const n = rows.filter(([, t]) => t).length
-    $('#preview').innerHTML = `<b>${editing ? '' : '최근 '}글 ${found.posts.length}편 중 ${n}편이 올라가요.</b>${!editing && n < 3 ? ' 3편보다 적으면 운영자가 확인한 뒤 공개해요.' : ''}
+    $('#preview').innerHTML = `<b>${editing ? '' : '최근 '}글 ${found.posts.length}편 중 ${n}편이 올라가요.</b>${!editing && n < 4 ? ' 4편보다 적으면 내 서재에만 보여요.' : ''}
       <ul tabindex="0" aria-label="올라갈 글과 빠질 글">${rows.map(([p, t]) => t ? `<li><b>올림</b><span>${esc(p.title)} ${menuTags(t)}</span></li>` : `<li class="out"><b>빠짐</b><span>${esc(p.title)}</span></li>`).join('')}</ul>`
   }
   form.oninput = update
@@ -581,7 +594,7 @@ function openPick(found, board, editing, base) {
       const r = await post('/api/blogs', {feed: found.feed, mode: form.mode.value, terms: terms(), board: form.board.value, owner: form.owner.checked})
       if (form.isConnected) dialog.close()
       $('#notice').textContent = r.status === 'public' ? `${r.name} 블로그를 등록했어요. 이제 새 글이 자동으로 올라와요.`
-        : `${r.name} 블로그의 등록 신청을 받았어요. 운영자가 확인한 뒤 공개해요.`
+        : `${r.name} 블로그를 등록했어요. 글이 4편이 되기 전에는 내 서재에만 보여요.`
       const first = form.mode.value === 'all' ? form.board.value : terms().map(([, m]) => m).find(Boolean)
       select(first || 'posts'); await refresh()
     })
@@ -620,8 +633,12 @@ document.addEventListener('click', e => {
   if (!b) return
   if (b.classList.contains('close') || b.dataset.dismiss !== undefined) dialog.close()
   if (b.dataset.edit) openEdit(b.dataset.edit, b)
-  if (b.dataset.approve) approve(b.dataset.approve, b)
   if (b.dataset.block) block(b.dataset.block, b)
+  if (b.dataset.hide) change(`/api/manage/${b.dataset.hide}/hide`, b)
+  if (b.dataset.show) change(`/api/manage/${b.dataset.show}/show`, b)
+  if (b.dataset.suspend) changeMember(b.dataset.suspend, {suspended: true})
+  if (b.dataset.resume) changeMember(b.dataset.resume, {suspended: false})
+  if (b.dataset.limit) changeMember(b.dataset.limit, {limit: $(`#limit-${b.dataset.limit}`).value ? Number($(`#limit-${b.dataset.limit}`).value) : null})
   if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
   if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
   if (b.dataset.claim) claimListed(b.dataset.claim, b)
@@ -649,6 +666,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.pop === 'add') openAdd(b.textContent.trim())
   else if (b.dataset.pop === 'shelf-add') openShelfAdd()
   else if (b.dataset.pop === 'feedback') openFeedback()
+  else if (b.dataset.pop === 'members') openMembers()
   else if (b.dataset.pop) open(b.dataset.pop)
 })
 document.addEventListener('auxclick', e => {

@@ -159,27 +159,13 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
-    def test_pending_blog_has_approve_button(self):
-        rows = self.browse("""
-const blog = {id: 7, name: '책방', home: 'https://a.kr', total: 1, boards: []}
-console.log(JSON.stringify([
-  page.blogRow({...blog, status: 'pending', waiting: [{title: '<b>글</b>', link: 'https://a.kr/1'}]}),
-  page.blogRow({...blog, status: 'public'}),
-  page.blogRow({name: '책방', home: 'https://a.kr', total: 1, boards: []})]))
+    def test_small_blog_has_no_approve_button(self):
+        row = self.browse("""
+console.log(JSON.stringify(page.blogRow({id: 7, name: '책방', home: 'https://a.kr', total: 1, boards: [], status: 'pending'})))
 """)
-        pending, public, visitor = rows
-        self.assertIn('data-approve="7"', pending)
-        self.assertIn('href="https://a.kr/1"', pending)
-        self.assertIn('&lt;b&gt;글&lt;/b&gt;', pending)
-        self.assertNotIn('data-approve', public + visitor)
-
-    def test_approve_button_publishes_the_blog(self):
-        sent = self.browse("""
-const button = {dataset: {approve: '7'}, classList: {contains: () => false}, textContent: '승인'}
-handlers.click({target: {closest: s => s === 'button' ? button : null}})
-setTimeout(() => console.log(JSON.stringify(sent)), 50)
-""")
-        self.assertEqual(sent, [['/api/manage/7/approve', '{}']])
+        self.assertNotIn('data-approve', row)
+        self.assertIn('내 서재에만', row)
+        self.assertIn('data-block="7">차단</button>', row)
 
 
 class SiteTests(unittest.TestCase):
@@ -187,7 +173,7 @@ class SiteTests(unittest.TestCase):
         env = patch.dict(os.environ, DATABASE_URL=self.temporary_database(), PUBLIC_URL='https://bookmark.example')
         env.start()
         self.addCleanup(env.stop)
-        self.pages = {URL: rss(*[item(n, category='책') for n in range(3)], item(9, '여행 사진', '여행'))}
+        self.pages = {URL: rss(*[item(n, category='책') for n in range(4)], item(9, '여행 사진', '여행'))}
         fake = patch.object(feeds, 'download', lambda u, *a: page(self.pages[u], u) if u in self.pages else self.fail_404())
         fake.start()
         self.addCleanup(fake.stop)
@@ -232,9 +218,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual({tuple(p['boards']) for p in self.web.get('/api/feed').json()['posts']}, {('talk',)})
         self.assertEqual(self.web.get('/api/feed').json()['blogs'][0]['boards'], ['talk'])
         self.assertIn('BookMark · 북토크', self.web.get('/rss.xml?board=talk').text)
-        self.assertEqual(self.web.get('/rss.xml?board=talk').text.count('<item>'), 3)
+        self.assertEqual(self.web.get('/rss.xml?board=talk').text.count('<item>'), 4)
         self.assertEqual(self.web.get('/rss.xml?board=club').text.count('<item>'), 0)
-        self.assertEqual(self.web.get('/rss.xml').text.count('<item>'), 3)
+        self.assertEqual(self.web.get('/rss.xml').text.count('<item>'), 4)
         self.assertEqual(self.web.get('/rss.xml?board=nope').status_code, 404)
 
     def test_categories_go_to_different_menus(self):
@@ -251,21 +237,23 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(menus()['글 6'], ['talk'])
 
     def test_keywords_go_to_different_menus(self):
-        self.pages[URL] = rss(item(1, '북토크 후기'), item(2, '독서모임 기록'), item(3, '북토크와 독서모임'), item(4, '여행'))
+        self.pages[URL] = rss(item(1, '북토크 후기'), item(2, '독서모임 기록'), item(3, '북토크와 독서모임'), item(4, '여행'), item(5, '북토크 소식'))
         self.assertEqual(self.register('keyword', [['북토크', 'talk'], ['독서모임', 'club']]).status_code, 200)
         posts = {p['title']: sorted(p['boards']) for p in self.web.get('/api/feed').json()['posts']}
-        self.assertEqual(posts, {'북토크 후기': ['talk'], '독서모임 기록': ['club'], '북토크와 독서모임': ['club', 'talk']})
+        self.assertEqual(posts, {'북토크 후기': ['talk'], '독서모임 기록': ['club'], '북토크와 독서모임': ['club', 'talk'],
+                                 '북토크 소식': ['talk']})
         self.assertEqual(self.register(terms=[['책', 'nope']], feed=URL).status_code, 400)
 
     def test_operator_edits_menus(self):
-        self.pages[URL] = rss(item(1, category='책'), item(2, category='책'), item(3, category='책'), item(4, category='모임'))
+        self.pages[URL] = rss(item(1, category='책'), item(2, category='책'), item(3, category='책'), item(4, category='모임'),
+                             item(5, category='책'))
         self.register()
         blog = self.web.get('/api/manage').json()['blogs'][0]['id']
         path = f'/api/manage/{blog}'
         # 피드에서 밀려난 글에도 새 규칙이 적용된다.
         self.pages[URL] = rss(item(4, category='모임'))
         found = self.web.post(path + '/preview', json={}).json()
-        self.assertEqual((found['terms'], len(found['posts'])), ([['책', '']], 4))
+        self.assertEqual((found['terms'], len(found['posts'])), ([['책', '']], 5))
 
         def save(*terms):
             res = self.web.post(path, json=dict(mode='category', terms=list(terms)))
@@ -273,9 +261,9 @@ class SiteTests(unittest.TestCase):
             return {p['title']: p['boards'] for p in self.web.get('/api/feed').json()['posts']}
         self.assertEqual(save(['모임', 'club']), {'글 4': ['club']})
         self.assertEqual(self.web.get('/rss.xml').text.count('<item>'), 1)
-        self.assertEqual(save(['책', 'talk']), {'글 1': ['talk'], '글 2': ['talk'], '글 3': ['talk']})
+        self.assertEqual(save(['책', 'talk']), {'글 1': ['talk'], '글 2': ['talk'], '글 3': ['talk'], '글 5': ['talk']})
         self.collect()
-        self.assertEqual(len(self.titles()), 3)
+        self.assertEqual(len(self.titles()), 4)
         self.assertEqual(save(['없는 분류', '']), {})
         self.assertEqual(self.web.get('/api/manage').json()['blogs'][0]['total'], 0)
 
@@ -323,9 +311,9 @@ class SiteTests(unittest.TestCase):
 
     def test_register_only_book_posts(self):
         seen = self.web.post('/api/preview', json={'url': 'https://book.tistory.com'}).json()
-        self.assertEqual((seen['name'], len(seen['posts'])), ('책방', 4))
+        self.assertEqual((seen['name'], len(seen['posts'])), ('책방', 5))
         self.assertEqual(self.register().json()['status'], 'public')
-        self.assertEqual(self.titles(), {'글 0', '글 1', '글 2'})
+        self.assertEqual(self.titles(), {'글 0', '글 1', '글 2', '글 3'})
         with store.connect() as db:
             stored = {r['title'] for r in db.execute('SELECT title FROM posts')}
         self.assertNotIn('여행 사진', stored)
@@ -365,7 +353,7 @@ class SiteTests(unittest.TestCase):
             waits.append(blog['next_check'] - time.time())
         self.assertEqual(blog['fails'], 3)
         self.assertTrue(3000 < waits[0] < waits[1] < waits[2])
-        self.assertEqual(len(self.titles()), 3)
+        self.assertEqual(len(self.titles()), 4)
         self.pages = pages
         self.collect()
         with store.connect() as db:
@@ -385,7 +373,7 @@ class SiteTests(unittest.TestCase):
         res = self.web.get('/rss.xml')
         root = feeds.ET.fromstring(res.content)
         self.assertEqual({e.text for e in root.findall('./channel/item/link')},
-                         {f'https://book.tistory.com/{n}' for n in range(3)})
+                         {f'https://book.tistory.com/{n}' for n in range(4)})
         self.assertEqual(root.findtext('./channel/title'), 'BookMark')
         self.assertEqual(self.web.get('/rss.xml', headers={'If-None-Match': res.headers['ETag']}).status_code, 304)
 
@@ -480,12 +468,12 @@ class SiteTests(unittest.TestCase):
 
     def test_admin_click_report(self):
         now = time.strftime('%a, %d %b %Y 12:00:00 +0000', time.gmtime(time.time() - 86400))
-        self.pages[URL] = rss(*[item(n, date=now) for n in range(3)])
+        self.pages[URL] = rss(*[item(n, date=now) for n in range(4)])
         self.register('all', [])
         self.web.post('/api/click', json={'link': 'https://book.tistory.com/1'}, headers={'User-Agent': 'Mozilla/5.0'})
         report = self.said('clicks')
         self.assertEqual(report[0], '1 | 글 1 | 책방')
-        self.assertEqual(report[-1], '발견된 글: 1/3편 (33%)')
+        self.assertEqual(report[-1], '발견된 글: 1/4편 (25%)')
 
     def test_admin_block_list_and_unblock(self):
         self.register()
@@ -507,7 +495,7 @@ class SiteTests(unittest.TestCase):
         self.register()
         self.pages[URL], empty = self.pages[URL], feeds.parse(page(self.pages[other], other))
         store.register(empty, 'all', [])
-        self.assertEqual([b['total'] for b in store.managed()], [3, 0])
+        self.assertEqual([b['total'] for b in store.managed()], [4, 0])
 
     def test_same_blog_registered_at_once_is_stored_once(self):
         feed = feeds.parse(page(self.pages[URL]))
@@ -530,7 +518,7 @@ class SiteTests(unittest.TestCase):
         with psycopg.connect(url) as db:
             secured = dict(db.execute("SELECT relname,relrowsecurity FROM pg_class WHERE relkind='r' "
                                       "AND relnamespace=current_schema()::regnamespace").fetchall())
-        self.assertEqual(secured, dict.fromkeys(['blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins', 'saved'], True))
+        self.assertEqual(secured, dict.fromkeys(['blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins', 'saved', 'members'], True))
 
     def test_missing_database_address_is_explained(self):
         with patch.dict(os.environ, DATABASE_URL=''), patch.object(store, 'ENV_FILE', Path('no-such-file'), create=True):
@@ -642,25 +630,11 @@ class SiteTests(unittest.TestCase):
         config = json.loads((Path(__file__).parent / 'vercel.json').read_text(encoding='utf-8'))
         self.assertEqual(config.get('framework'), 'fastapi')
 
-    def test_operator_approves_pending_blog(self):
+    def test_operator_screen_no_longer_approves(self):
         self.register(terms=['여행'])
+        self.assertEqual(self.web.post('/api/manage/1/approve', json={}).status_code, 404)
+        self.assertNotIn('waiting', self.web.get('/api/manage').json()['blogs'][0])
         self.assertEqual(self.titles(), set())
-        self.assertEqual(self.web.post('/api/manage/1/approve', json={}).status_code, 204)
-        self.assertEqual(self.titles(), {'여행 사진'})
-
-    def test_approval_is_only_for_the_operator(self):
-        self.register(terms=['여행'])
-        outsider = client(self.web.app, '203.0.113.5')
-        self.assertEqual(outsider.post('/api/manage/1/approve', json={}).status_code, 403)
-        # 다른 사이트의 양식으로 몰래 보내는 요청(JSON이 아님)도 거부한다.
-        self.assertEqual(self.web.post('/api/manage/1/approve', data={'a': 'b'}).status_code, 400)
-        self.assertEqual(self.web.post('/api/manage/99/approve', json={}).status_code, 404)
-        self.assertEqual(self.titles(), set())
-
-    def test_operator_sees_posts_waiting_for_approval(self):
-        self.register(terms=['여행'])
-        blog = self.web.get('/api/manage').json()['blogs'][0]
-        self.assertEqual(blog['waiting'], [{'title': '여행 사진', 'link': 'https://book.tistory.com/9'}])
 
     def test_start_script_does_not_use_deleted_prototype(self):
         self.assertNotIn('Codex', (Path(__file__).parent / 'start.cmd').read_text(encoding='utf-8'))

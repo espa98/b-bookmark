@@ -24,7 +24,7 @@ class BlockTests(unittest.TestCase):
         # 다른 사이트의 양식으로 몰래 보내는 요청과 없는 번호도 거부한다.
         self.assertEqual(self.web.post('/api/manage/1/block', data={'a': 'b'}).status_code, 400)
         self.assertEqual(self.web.post('/api/manage/99/block', json={}).status_code, 404)
-        self.assertEqual(len(self.titles()), 3)
+        self.assertEqual(len(self.titles()), 4)
 
 
 class BlockScreenTests(unittest.TestCase):
@@ -36,7 +36,7 @@ const blog = {id: 7, name: '책방', home: 'https://a.kr', total: 1, boards: []}
 console.log(JSON.stringify([page.blogRow({...blog, status: 'pending'}), page.blogRow({...blog, status: 'public'}),
   page.blogRow(blog)]))
 """)
-        self.assertIn('data-block="7">거절·차단</button>', pending)
+        self.assertIn('data-block="7">차단</button>', pending)
         self.assertIn('data-block="7">차단</button>', public)
         self.assertNotIn('data-block', visitor)
 

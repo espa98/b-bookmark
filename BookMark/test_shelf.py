@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import admin
+import collector
 import store
 import test_bookmark as base
 import test_login as login
@@ -53,8 +54,56 @@ class ShelfTests(unittest.TestCase):
         self.login()
         self.register()
         mine = self.shelf()
-        self.assertEqual(([b['name'] for b in mine['blogs']], len(mine['posts'])), (['책방'], 3))
+        self.assertEqual(([b['name'] for b in mine['blogs']], len(mine['posts'])), (['책방'], 4))
         self.assertEqual(self.shelf(self.another()), {'posts': [], 'blogs': []})
+
+    def test_blog_with_three_posts_stays_on_my_shelf(self):
+        self.login()
+        self.pages[URL] = rss(*[item(n, category='책') for n in range(3)])
+        self.assertEqual(self.register().json()['status'], 'pending')
+        self.assertEqual(len(self.shelf()['posts']), 3)
+        self.assertEqual(self.another().get(BASE + '/api/feed').json(), {'posts': [], 'blogs': []})
+
+    def collect(self):
+        with store.connect() as db:
+            db.execute('UPDATE blogs SET next_check=0')
+        collector.collect()
+
+    def test_small_blog_opens_to_everyone_at_the_fourth_post(self):
+        self.login()
+        self.pages[URL] = rss(*[item(n, category='책') for n in range(3)])
+        self.register()
+        self.pages[URL] = rss(item(3, category='책'))
+        self.collect()
+        self.assertEqual(len(self.another().get(BASE + '/api/feed').json()['posts']), 4)
+
+    def test_blog_nobody_registered_is_never_opened_by_itself(self):
+        self.login()
+        self.register()
+        # 예전 자료에서 옮겨 온 블로그는 등록한 사람도 주인도 없다.
+        with store.connect() as db:
+            db.execute("UPDATE blogs SET status='pending', registrant='', owner=''")
+        self.collect()
+        self.assertEqual(self.another().get(BASE + '/api/feed').json()['posts'], [])
+
+    def test_small_blog_opens_when_new_menu_rules_bring_enough_posts(self):
+        self.login()
+        self.register()
+        with store.connect() as db:
+            db.execute("UPDATE blogs SET status='pending', owner='google:1001'")
+        blog = self.shelf()['blogs'][0]['id']
+        res = self.web.post(f'{BASE}/api/my/{blog}', json=dict(mode='all', terms=[]))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(self.another().get(BASE + '/api/feed').json()['blogs']), 1)
+
+    def test_screens_explain_the_new_rule(self):
+        static = store.ENV_FILE.parent / 'static'
+        script, about = (static / 'app.js').read_text(encoding='utf-8'), (static / 'about.html').read_text(encoding='utf-8')
+        for text in (script, about):
+            self.assertNotIn('운영자가 확인한 뒤', text)
+            self.assertNotIn('확인 대기', text)
+            self.assertIn('내 서재에만 보여요', text)
+        self.assertIn('n < 4', script)
 
     def test_reader_keeps_a_blog_from_the_collection(self):
         self.login()
@@ -82,7 +131,7 @@ class ShelfTests(unittest.TestCase):
         self.login()
         res = self.add()
         self.assertEqual((res.status_code, res.json()), (200, {'name': '책방'}))
-        self.assertEqual(len(self.shelf()['posts']), 4)
+        self.assertEqual(len(self.shelf()['posts']), 5)
         other = self.another()
         self.assertEqual(other.get(BASE + '/api/feed').json(), {'posts': [], 'blogs': []})
         self.assertNotIn('<item>', other.get(BASE + '/rss.xml').text)
@@ -102,7 +151,7 @@ class ShelfTests(unittest.TestCase):
         writer = self.another()
         self.assertEqual(writer.post(BASE + '/api/preview', json={'url': URL}).status_code, 200)
         self.assertEqual(self.register(writer).json()['status'], 'public')
-        self.assertEqual(len(writer.get(BASE + '/api/feed').json()['posts']), 3)
+        self.assertEqual(len(writer.get(BASE + '/api/feed').json()['posts']), 4)
         self.assertEqual(([len(self.shelf()['blogs']), len(self.shelf(writer)['blogs'])]), [1, 1])
 
     def stored(self):
@@ -137,6 +186,55 @@ class ShelfTests(unittest.TestCase):
         theirs = self.another().get(BASE + '/api/me').json()['id']
         self.assertNotEqual(mine, theirs)
         self.assertNotIn('1001', mine)
+
+    def fill(self, count, who='google:1001'):
+        """서재에 블로그를 count곳 담아 둔다."""
+        with store.connect() as db:
+            db.execute("WITH made AS (INSERT INTO blogs(feed,home,name,status,mode,terms,checked,next_check) "
+                       "SELECT 'f','h','n','public','all','[]',0,0 FROM generate_series(1,%s) RETURNING id) "
+                       'INSERT INTO shelf SELECT %s::text,id FROM made', (count, who))
+
+    def test_address_cannot_be_added_past_200_blogs(self):
+        self.login()
+        self.fill(200)
+        res = self.add()
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('200곳', res.json()['error'])
+        self.assertEqual(self.stored(), 200)
+
+    def test_blog_already_on_a_full_shelf_can_be_added_again(self):
+        self.login()
+        self.fill(199)
+        self.add()
+        self.assertEqual(self.add().status_code, 200)
+
+    def test_collection_blog_cannot_be_kept_on_a_full_shelf(self):
+        self.login()
+        self.register()
+        blog = self.shelf()['blogs'][0]['id']
+        other = self.another()
+        self.fill(200, 'google:2002')
+        self.assertEqual(other.post(f'{BASE}/api/shelf/{blog}', json={}).status_code, 400)
+
+    def test_blog_cannot_be_registered_with_a_full_shelf(self):
+        self.login()
+        self.fill(200)
+        self.assertEqual(self.register().status_code, 400)
+        self.assertEqual(self.stored(), 200)
+
+    def test_shelf_limit_can_be_raised(self):
+        self.login()
+        self.fill(200)
+        with patch.dict(os.environ, SHELF_LIMIT='2000'):
+            self.assertEqual(self.add().status_code, 200)
+
+    def test_advertising_blogs_are_warned_about_where_blogs_are_brought_in(self):
+        warning = '광고성 블로그는 운영자가 상의 없이 삭제해요.'
+        page = (store.ENV_FILE.parent / 'static' / 'index.html').read_text(encoding='utf-8')
+        for name in ('add', 'shelf-add'):
+            window = page.split(f'<template id="{name}">')[1].split('</template>')[0]
+            self.assertIn(warning, window, name)
+        self.assertIn(warning, (store.ENV_FILE.parent / 'static' / 'about.html').read_text(encoding='utf-8'))
 
 
 @unittest.skipUnless(shutil.which('node'), 'Node.js가 있어야 화면 코드를 시험합니다.')

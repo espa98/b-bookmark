@@ -27,7 +27,7 @@
 <p id="notice" role="status"></p>
 <div id="board" hidden><h2></h2><p></p><div class="actions"><button class="solid" data-pop="add"><span data-icon="plus"></span><span data-caption="{} 가져오기" data-default="블로그 가져오기">블로그 가져오기</span></button><button class="line" data-pop="rss"><span data-icon="rss"></span>RSS로 나누기</button></div></div>
 <section id="list"></section>
-<footer>BookMark · 글의 저작권은 각 블로그의 글쓴이에게 있습니다. <button data-pop="privacy">개인정보 안내 · 수집 제외 요청</button> <button id="operator" hidden></button></footer>
+<footer>BookMark · 글의 저작권은 각 블로그의 글쓴이에게 있습니다. <button data-pop="privacy">개인정보 안내 · 수집 제외 요청</button> <button id="operator" hidden></button> <button id="members" data-pop="members" hidden>사용자 관리</button></footer>
 </main>
 <dialog aria-labelledby="dialog-title"><button class="close" aria-label="닫기">✕</button><div id="content"></div><p id="status" role="alert"></p></dialog>
 
@@ -40,7 +40,7 @@
 <template id="privacy"><h2 id="dialog-title">개인정보 안내 · 수집 제외 요청</h2>
 <p><a href="/privacy"><u>개인정보 처리방침 전체 보기</u></a></p>
 <p><b>블로그에서 가져오는 것</b><br>블로그 주소와 이름, 공개된 RSS의 글 제목, 짧은 발췌, 분류, 발행일이에요. 본문 전체는 저장하지 않아요.</p>
-<p><b>방문자 정보</b><br>글마다 눌린 횟수를 날짜별로 세고, 누가 눌렀는지는 기록하지 않아요. 남용을 막기 위해 IP 주소는 알아볼 수 없게 바꿔 길어도 하루만 두고 지워요. 저장한 글은 회원 번호와 함께 저장해 다른 기기에서도 보여 주고, 저장을 풀면 지워요. 쿠키는 로그인에만 써요. 내 서재에 담은 블로그는 회원 번호와 함께 저장하고, 서재에서 빼면 지워요. 남긴 의견은 회원 번호와 함께 저장해 나와 개발자만 보고, 내가 삭제하면 지워요.</p>
+<p><b>방문자 정보</b><br>글마다 눌린 횟수를 날짜별로 세고, 누가 눌렀는지는 기록하지 않아요. 남용을 막기 위해 IP 주소는 알아볼 수 없게 바꿔 길어도 하루만 두고 지워요. 저장한 글은 회원 번호와 함께 저장해 다른 기기에서도 보여 주고, 저장을 풀면 지워요. 쿠키는 로그인에만 써요. 내 서재에 담은 블로그는 회원 번호와 함께 저장하고, 서재에서 빼면 지워요. 운영자는 광고성 블로그를 관리하려고 알아볼 수 없게 바꾼 회원 값, 담은 수, 등록한 블로그를 보고, 이용을 정지하거나 한도를 바꾸면 그 내용을 저장해요. 남긴 의견은 회원 번호와 함께 저장해 나와 개발자만 보고, 내가 삭제하면 지워요.</p>
 <p><b>블로거 로그인</b><br>구글·카카오·네이버에서 회원 번호만 받아요. 이름과 이메일은 받지 않아요. 내 블로그 주인임을 확인하면 그 번호를 블로그와 함께 저장하고, 블로그를 내리면 지워요. 연결한 로그인은 어느 회원의 것인지 알 수 있게 회원 번호끼리 짝지어 저장하고, 연결을 해제하면 그 짝을 지워요. 로그인하고 블로그를 등록하면 누가 등록했는지 회원 번호를 블로그와 함께 저장하고, 블로그를 내리면 지워요.</p>
 <p><b>회원 탈퇴</b><br>로그인한 뒤 <b>내 블로그</b> 창 맨 아래에서 탈퇴할 수 있어요. 서재, 의견, 로그인 연결과 회원 번호를 바로 지워요. 구글·카카오·네이버에 남은 연결 동의는 각 서비스의 설정에서 해제해 주세요.</p>
 <p><b>보관하는 곳</b><br>Supabase(서울)에 저장하고 Vercel에서 운영해요. 이 업체들의 접속 기록에는 IP 주소가 남을 수 있어요.</p>
@@ -54,10 +54,12 @@
 
 <template id="add"><h2 id="dialog-title">내 블로그 등록</h2>
 <p>블로그 주소만 넣으면 RSS를 찾아드려요. 티스토리, velog, 네이버 블로그, 브런치, 개인 사이트 모두 괜찮아요.</p>
+<p><b>주의</b> 광고성 블로그는 운영자가 상의 없이 삭제해요.</p>
 <form id="find"><label><input name="url" required maxlength="2000" inputmode="url" autocomplete="url" placeholder="https://example.tistory.com" aria-label="블로그 주소"></label><button class="solid wide">블로그 확인</button></form></template>
 
 <template id="shelf-add"><h2 id="dialog-title">내 서재에 추가</h2>
 <p>읽고 싶은 블로그의 주소를 넣어 주세요. 글쓴이가 등록하지 않은 블로그는 내 서재에만 보여요.</p>
+<p><b>주의</b> 광고성 블로그는 운영자가 상의 없이 삭제해요.</p>
 <form id="shelf-form"><label><input name="url" required maxlength="2000" inputmode="url" autocomplete="url" placeholder="https://example.tistory.com" aria-label="블로그 주소"></label><button class="solid wide">서재에 담기</button></form></template>
 
 <template id="feedback"><h2 id="dialog-title">의견 남기기</h2>
@@ -66,6 +68,10 @@
 <textarea name="body" required maxlength="1000" rows="4" placeholder="내용(1,000자까지)" aria-label="의견 내용"></textarea><button class="solid wide">보내기</button></form>
 <h3>내가 남긴 의견</h3><div id="feedback-list"></div>
 <section id="feedback-operator" hidden><h3></h3><div id="feedback-all"></div></section></template>
+
+<template id="members"><h2 id="dialog-title">사용자 관리</h2>
+<p>블로그를 담거나 등록한 사용자예요. 이용 정지하면 블로그를 새로 가져올 수 없어요.</p>
+<div id="member-list"></div></template>
 
 <template id="folder"><h2 id="dialog-title">어디에 저장할까요?</h2>
 <div id="folder-choices"></div></template>

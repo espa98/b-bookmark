@@ -40,7 +40,7 @@ def run(command, target=None):
                 for p in db.execute('SELECT title,link FROM posts WHERE blog=%s ORDER BY published DESC, key LIMIT 10', (b['id'],)):
                     print('   -', p['title'], p['link'])
         elif command == 'approve' and target:
-            one("UPDATE blogs SET status='public' WHERE id=%s", number())
+            one("UPDATE blogs SET status='public',held=0 WHERE id=%s", number())
         elif command in ('hide', 'unhide') and target:
             one('UPDATE posts SET hidden=%s WHERE key=%s', int(command == 'hide'), feeds.key(target))
         elif command == 'block' and target:

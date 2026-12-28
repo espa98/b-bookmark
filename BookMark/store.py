@@ -14,9 +14,11 @@ from psycopg_pool import ConnectionPool
 import feeds
 
 HALF_HOUR = 1800
+# 올라갈 글이 이만큼 되어야 전체 모음에 공개한다. 그보다 적으면 내 서재에만 둔다.
+PUBLIC_POSTS = 4
 # 글을 올릴 수 있는 메뉴. 빈 값은 책 글(피드에만 보임)이다.
 BOARDS = {'talk': '북토크', 'author': '작가만남', 'club': '독서모임', 'curation': '큐레이션', 'craft': '창작체험'}
-TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins', 'saved')
+TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins', 'saved', 'members')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blogs(
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, feed TEXT NOT NULL, home TEXT NOT NULL, name TEXT NOT NULL,
@@ -24,7 +26,7 @@ CREATE TABLE IF NOT EXISTS blogs(
   mode TEXT NOT NULL CHECK(mode IN ('all','category','keyword')), terms TEXT NOT NULL,
   checked BIGINT NOT NULL, next_check BIGINT NOT NULL, fails INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '', etag TEXT NOT NULL DEFAULT '', modified TEXT NOT NULL DEFAULT '',
-  board TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT '', registrant TEXT NOT NULL DEFAULT '');
+  board TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT '', registrant TEXT NOT NULL DEFAULT '', held INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS blog_keys(
   key TEXT PRIMARY KEY, blog BIGINT NOT NULL REFERENCES blogs(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS posts(
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS saved(
   id BIGINT GENERATED ALWAYS AS IDENTITY, owner TEXT NOT NULL, post TEXT NOT NULL, link TEXT NOT NULL, name TEXT NOT NULL,
   title TEXT NOT NULL, summary TEXT NOT NULL, published BIGINT, sponsored INTEGER NOT NULL, boards TEXT NOT NULL,
   folder TEXT NOT NULL, PRIMARY KEY(owner, post));
+CREATE TABLE IF NOT EXISTS members(owner TEXT PRIMARY KEY, suspended INTEGER NOT NULL DEFAULT 0, shelf_limit INTEGER);
 """
 SHOWN = 'posts.hidden=0 AND posts.off=0 AND posts.published IS NOT NULL'
 # 전체 모음과 RSS에 보이는 글
@@ -124,6 +127,9 @@ def init():
         if not db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
                           "AND table_name='blogs' AND column_name='registrant'").fetchone():
             db.execute("ALTER TABLE blogs ADD COLUMN registrant TEXT NOT NULL DEFAULT ''")
+        if not db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                          "AND table_name='blogs' AND column_name='held'").fetchone():
+            db.execute('ALTER TABLE blogs ADD COLUMN held INTEGER NOT NULL DEFAULT 0')
         # 예전 blogs는 private 상태를 받지 않는다.
         if not db.execute("SELECT 1 FROM pg_constraint WHERE conrelid='blogs'::regclass AND conname='blogs_status_check' "
                           "AND pg_get_constraintdef(oid) LIKE '%%private%%'", ()).fetchone():
@@ -202,17 +208,20 @@ def save_posts(db, blog, posts, first):
 
 
 def register(feed, mode, terms, board='', who=None):
-    """등록 결과를 'public'(바로 공개) 또는 'pending'(운영자 확인)으로 돌려준다."""
+    """등록 결과를 'public'(바로 공개) 또는 'pending'(내 서재에만)으로 돌려준다."""
     chosen = feeds.choose(feed.posts, mode, terms, board)
-    status = 'public' if len(chosen) >= 3 else 'pending'
+    status = 'public' if len(chosen) >= PUBLIC_POSTS else 'pending'
     with connect() as db:
         lock(db)
         if blocked(db, feed):
             raise feeds.FeedError('글쓴이의 요청 등으로 수집하지 않는 블로그예요.')
         readers = []
-        if found := existing(db, feed):
-            if found['status'] != 'private':
-                raise feeds.FeedError('이미 등록된 블로그예요.')
+        found = existing(db, feed)
+        if found and found['status'] != 'private':
+            raise feeds.FeedError('이미 등록된 블로그예요.')
+        if who:
+            check_room(db, who, found and found['id'])
+        if found:
             # 남이 주소로 담아 둔 블로그를 글쓴이가 등록하면, 글쓴이의 규칙으로 새로 만들고 담은 사람은 그대로 둔다.
             readers = [r['owner'] for r in db.execute('SELECT owner FROM shelf WHERE blog=%s', (found['id'],))]
             db.execute('DELETE FROM blogs WHERE id=%s', (found['id'],))
@@ -241,13 +250,58 @@ def add(feed, who):
         lock(db)
         if blocked(db, feed):
             raise feeds.FeedError('글쓴이의 요청 등으로 수집하지 않는 블로그예요.')
-        if found := existing(db, feed):
+        found = existing(db, feed)
+        check_room(db, who, found and found['id'])
+        if found:
             keep(db, who, found['id'])
             return found['name']
         if not feed.posts:
             raise feeds.FeedError('RSS에 공개된 글이 없어요.')
         keep(db, who, insert(db, feed, 'private', 'all', [], '', feeds.choose(feed.posts, 'all', [], '')))
     return feed.name
+
+
+def shelf_limit():
+    return int(os.getenv('SHELF_LIMIT') or 200)
+
+
+def members():
+    """블로그를 담았거나 등록한 회원과, 담은 수와 등록한(주인인) 블로그 이름."""
+    with connect() as db:
+        rows = db.execute(
+            'SELECT who, (SELECT count(*) FROM shelf WHERE owner=who) AS shelf,'
+            ' ARRAY(SELECT name FROM blogs WHERE owner=who OR registrant=who ORDER BY id) AS blogs,'
+            ' EXISTS(SELECT 1 FROM members WHERE owner=who AND suspended=1) AS suspended,'
+            ' (SELECT shelf_limit FROM members WHERE owner=who) AS own_limit '
+            "FROM (SELECT owner AS who FROM shelf UNION SELECT registrant FROM blogs UNION SELECT owner FROM blogs UNION SELECT owner FROM members) AS found "
+            "WHERE who<>'' ORDER BY shelf DESC, who").fetchall()
+    return [{**r, 'limit': shelf_limit() if r['own_limit'] is None else r['own_limit']} for r in rows]
+
+
+def suspend(who, suspended):
+    with connect() as db:
+        lock(db)
+        db.execute('INSERT INTO members(owner,suspended) VALUES(%s,%s) ON CONFLICT(owner) DO UPDATE SET suspended=excluded.suspended',
+                   (who, int(suspended)))
+
+
+def set_limit(who, limit):
+    """limit이 None이면 모두에게 정한 한도를 따른다."""
+    with connect() as db:
+        lock(db)
+        db.execute('INSERT INTO members(owner,shelf_limit) VALUES(%s,%s) ON CONFLICT(owner) DO UPDATE SET shelf_limit=excluded.shelf_limit',
+                   (who, limit))
+
+
+def check_room(db, who, blog_id):
+    """이용이 정지됐거나 서재가 가득 찼으면 거절한다. 가득 차도 이미 담은 블로그는 괜찮다."""
+    if db.execute('SELECT 1 FROM members WHERE owner=%s AND suspended=1', (who,)).fetchone():
+        raise feeds.FeedError('운영자가 블로그 가져오기를 정지했어요. 내 블로그 창의 의견으로 문의해 주세요.')
+    row = db.execute('SELECT count(*) AS n, bool_or(blog=%s) AS kept FROM shelf WHERE owner=%s', (blog_id, who)).fetchone()
+    own_limit = db.execute('SELECT shelf_limit FROM members WHERE owner=%s', (who,)).fetchone()
+    limit = shelf_limit() if not own_limit or own_limit['shelf_limit'] is None else own_limit['shelf_limit']
+    if row['n'] >= limit and not row['kept']:
+        raise feeds.FeedError(f'내 서재에는 {limit}곳까지 담을 수 있어요.')
 
 
 def keep(db, who, blog_id):
@@ -287,6 +341,11 @@ def link(login, who):
         db.execute('UPDATE blogs SET owner=%s WHERE owner=%s', (who, old))
         db.execute('UPDATE blogs SET registrant=%s WHERE registrant=%s', (who, old))
         db.execute('UPDATE feedback SET owner=%s WHERE owner=%s', (who, old))
+        # 정지는 합쳐도 풀리지 않고, 개인별 한도는 큰 쪽을 따른다.
+        db.execute('INSERT INTO members SELECT %s::text,suspended,shelf_limit FROM members WHERE owner=%s '
+                   'ON CONFLICT(owner) DO UPDATE SET suspended=greatest(members.suspended,excluded.suspended),'
+                   'shelf_limit=greatest(members.shelf_limit,excluded.shelf_limit)', (who, old))
+        db.execute('DELETE FROM members WHERE owner=%s', (old,))
 
 
 def connected(who):
@@ -352,18 +411,13 @@ def saw(who):
 
 
 def managed():
-    """운영자 화면의 블로그 목록. 확인 대기 중이거나 보이는 글이 없는 블로그도 나온다."""
+    """운영자 화면의 블로그 목록. 내 서재에만 두었거나 보이는 글이 없는 블로그도 나온다."""
     with connect() as db:
         rows = db.execute(
-            "SELECT blogs.id,name,home,status,string_agg(boards, ',') AS boards,count(posts.key) AS total,"
+            "SELECT blogs.id,name,home,status,held,string_agg(boards, ',') AS boards,count(posts.key) AS total,"
             'max(published) AS latest FROM blogs LEFT JOIN posts ON blog=blogs.id AND hidden=0 AND off=0 '
             'AND published IS NOT NULL GROUP BY blogs.id ORDER BY latest DESC NULLS LAST, blogs.id')
         blogs = [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
-        # 확인 대기 중인 블로그는 승인하기 전에 올라갈 글을 볼 수 있게 함께 보낸다.
-        for blog in blogs:
-            if blog['status'] == 'pending':
-                blog['waiting'] = db.execute('SELECT title,link FROM posts WHERE blog=%s AND hidden=0 AND off=0 '
-                                             'ORDER BY published DESC, key LIMIT 10', (blog['id'],)).fetchall()
         return blogs
 
 
@@ -410,6 +464,7 @@ def leave(who, remove_blogs):
         db.execute("DELETE FROM blogs WHERE status='private' AND NOT EXISTS(SELECT 1 FROM shelf WHERE blog=blogs.id)")
         db.execute('DELETE FROM feedback WHERE owner=%s', (who,))
         db.execute('DELETE FROM saved WHERE owner=%s', (who,))
+        db.execute('DELETE FROM members WHERE owner=%s', (who,))
         db.execute('DELETE FROM logins WHERE owner=%s', (who,))
 
 
@@ -421,6 +476,18 @@ def owns(blog_id, who):
 def unsave_blog(db, blog_id):
     """지우는 블로그의 글은 저장해 둔 것도 지운다."""
     db.execute('DELETE FROM saved WHERE post IN (SELECT key FROM posts WHERE blog=%s)', (blog_id,))
+
+
+def hold(blog_id):
+    """전체 모음에서만 내린다. 글은 지우지 않아 담아 둔 사람의 서재에는 남는다."""
+    with connect() as db:
+        db.execute("UPDATE blogs SET status='pending',held=1 WHERE id=%s", (blog_id,))
+
+
+def release(blog_id):
+    """운영자가 내렸던 블로그를 다시 공개한다. 내린 적이 없는 블로그는 건드리지 않는다."""
+    with connect() as db:
+        db.execute("UPDATE blogs SET status='public',held=0 WHERE id=%s AND held=1", (blog_id,))
 
 
 def remove(blog_id):
@@ -440,11 +507,6 @@ def block(blog_id):
         return db.execute('DELETE FROM blogs WHERE id=%s', (blog_id,)).rowcount > 0
 
 
-def approve(blog_id):
-    """확인을 기다리던 블로그를 공개한다."""
-    with connect() as db:
-        db.execute("UPDATE blogs SET status='public' WHERE id=%s", (blog_id,))
-
 
 def update(blog_id, feed, mode, terms, board):
     """메뉴 규칙을 바꾸고 모아 둔 글에도 적용한다. 빠지는 글은 지우지 않고 가려 둔다."""
@@ -459,6 +521,7 @@ def update(blog_id, feed, mode, terms, board):
             db.execute('UPDATE posts SET off=%s,boards=%s WHERE key=%s',
                        (int(not chosen), pack(chosen[0].boards) if chosen else '', row['key']))
         save_posts(db, blog_id, feeds.choose(feed.posts, mode, terms, board), first=True)
+        publish_if_ready(db, blog_id)
 
 
 def due():
@@ -482,6 +545,14 @@ def refreshed(blog, feed):
         # 확인하는 사이에 메뉴를 고쳤을 수 있어 규칙은 다시 읽는다.
         rule = db.execute('SELECT mode,terms,board FROM blogs WHERE id=%s', (blog['id'],)).fetchone()
         save_posts(db, blog['id'], feeds.choose(feed.posts, rule['mode'], json.loads(rule['terms']), rule['board']), first=False)
+        publish_if_ready(db, blog['id'])
+
+
+def publish_if_ready(db, blog_id):
+    """내 서재에만 있던 블로그에 보이는 글이 충분히 쌓이면 전체 모음에 공개한다.
+    등록한 사람도 주인도 없는 블로그(예전에 옮겨 온 것)는 동의를 알 수 없어 그대로 둔다."""
+    db.execute(f"UPDATE blogs SET status='public' WHERE id=%s AND status='pending' AND held=0 AND (registrant<>'' OR owner<>'') "
+               f'AND (SELECT count(*) FROM posts WHERE blog=blogs.id AND {SHOWN})>=%s', (blog_id, PUBLIC_POSTS))
 
 
 def failed(blog, error):
