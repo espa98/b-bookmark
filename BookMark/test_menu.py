@@ -44,5 +44,10 @@ class DeployTests(unittest.TestCase):
         self.assertEqual([p.name for p in folder.glob('test_*.py') if p.name not in ignored], [])
 
 
+class CloseButtonTests(unittest.TestCase):
+    def test_every_window_close_button_has_a_border(self):
+        self.assertRegex(read('style.css'), r'(?m)^\.close\{[^}]*border:1px solid')
+
+
 if __name__ == '__main__':
     unittest.main()
