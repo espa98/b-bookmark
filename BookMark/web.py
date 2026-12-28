@@ -233,6 +233,14 @@ def create_app():
     def about():
         return FileResponse(STATIC / 'about.html')
 
+    @app.api_route('/privacy', methods=read_only)
+    def privacy():
+        # 연락처는 개인정보 안내 창에 적은 것을 그대로 써서 한 곳만 고치면 되게 한다.
+        notice = (STATIC / 'index.html').read_text(encoding='utf-8')
+        contact = re.search(r'<a href="mailto:[^"]+">.*?</a>', notice)
+        page = (STATIC / 'privacy.html').read_text(encoding='utf-8')
+        return HTMLResponse(page.replace('{contact}', contact[0] if contact else '운영자'))
+
     @app.api_route('/sw.js', methods=read_only)
     def service_worker():
         # 사이트 전체에 적용되려면 맨 위 주소에서 내려줘야 한다.
