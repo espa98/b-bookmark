@@ -140,5 +140,10 @@ console.log(JSON.stringify(closed))
         self.assertIn('dialog:has(#gone-message) .close{display:none}', css)
 
 
+    def test_the_trash_icon_is_as_big_as_the_title_text(self):
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertIn('#dialog-title svg{width:1em;height:1em;', css)
+
+
 if __name__ == '__main__':
     unittest.main()
