@@ -221,3 +221,6 @@ class LinkNoticeTests(unittest.TestCase):
 
     def test_privacy_notice_mentions_connected_logins(self):
         self.assertIn('연결한 로그인', (Path(__file__).parent / 'static' / 'index.html').read_text(encoding='utf-8'))
+
+    def test_about_link_on_login_page_is_bold(self):
+        self.assertIn('<b>BookMark 소개</b>', self.web.get(BASE + '/').text)
