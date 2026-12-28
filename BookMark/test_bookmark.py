@@ -530,7 +530,7 @@ class SiteTests(unittest.TestCase):
         with psycopg.connect(url) as db:
             secured = dict(db.execute("SELECT relname,relrowsecurity FROM pg_class WHERE relkind='r' "
                                       "AND relnamespace=current_schema()::regnamespace").fetchall())
-        self.assertEqual(secured, dict.fromkeys(['blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins'], True))
+        self.assertEqual(secured, dict.fromkeys(['blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins', 'saved'], True))
 
     def test_missing_database_address_is_explained(self):
         with patch.dict(os.environ, DATABASE_URL=''), patch.object(store, 'ENV_FILE', Path('no-such-file'), create=True):

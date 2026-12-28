@@ -437,6 +437,24 @@ def create_app():
         store.drop(who, blog_id)
         return Response(status_code=204)
 
+    @app.api_route('/api/saved', methods=read_only)
+    def saved(who: str = Depends(member)):
+        return {'items': store.saved(who)}
+
+    @app.post('/api/saved')
+    def save(who: str = Depends(member), data: dict = Depends(body)):
+        link, folder = data.get('link'), data.get('folder')
+        if folder not in [*store.BOARDS, 'etc'] or not isinstance(link, str) or not store.save(who, link, folder):
+            raise feeds.FeedError('저장할 수 없는 글이에요.')
+        return Response(status_code=204)
+
+    @app.post('/api/saved/delete')
+    def unsave(who: str = Depends(member), data: dict = Depends(body)):
+        if not isinstance(link := data.get('link'), str):
+            raise HTTPException(400)
+        store.unsave(who, link)
+        return Response(status_code=204)
+
     @app.api_route('/api/feedback', methods=read_only)
     def feedback(who: str = Depends(member)):
         return {'items': store.my_feedback(who)}

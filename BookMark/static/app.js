@@ -31,7 +31,7 @@ let tab = 'posts', manage = null, data = null, failed = false, current = []
 // 로그인하면 내 서재를 먼저 보여준다.
 let shelf = {posts: [], blogs: []}, scope = 'mine'
 const onShelf = () => !!account.user && scope === 'mine'
-// 저장한 글은 이 브라우저에 사용자마다 따로 둔다.
+// 로그인하지 않으면 저장한 글을 이 브라우저에 둔다.
 let saved = {}
 const savedKey = () => account.user ? 'bookmarkSaved:' + account.id : 'bookmarkSaved'
 function loadSaved() {
@@ -49,6 +49,51 @@ function loadSaved() {
   }
 }
 loadSaved()
+// 이 기기에 남은 저장 글을 지운다.
+function forget(link) {
+  try {
+    const kept = JSON.parse(localStorage[savedKey()] || '{}')
+    delete kept[link]
+    localStorage[savedKey()] = JSON.stringify(kept)
+  } catch {}
+}
+// 로그인하면 저장한 글은 서버에 두어 어느 기기에서나 같게 보인다.
+let synced = null, syncing = null
+// 지금까지 저장·해제한 횟수와, 아직 서버의 답을 받지 못한 수.
+let writes = 0, sending = 0
+// 새로고침이 겹쳐도 같은 글을 두 번 올리지 않도록 한 번에 하나만 맞춘다.
+const syncSaved = () => syncing ||= pullSaved().finally(() => syncing = null)
+async function pullSaved() {
+  const at = writes
+  const r = await fetch('/api/saved').catch(() => ({}))
+  const items = r.ok && (await r.json()).items
+  // 잠깐 받지 못했으면 보던 목록을 그대로 둔다.
+  if (!items && synced === account.id) return
+  // 저장을 보내는 중에 받은 목록은 그 저장이 빠져 있을 수 있어 버린다.
+  if (synced === account.id && (sending || at !== writes)) return
+  loadSaved()
+  if (!items) return
+  const server = Object.fromEntries(items.map(p => [p.link, p]))
+  // 서버에 두기 전에 이 기기에 저장해 둔 글을 옮긴다. 올리지 못한 글은 기기에 남겨 다음에 다시 올린다.
+  for (const p of Object.values(saved)) {
+    if (!server[p.link]) {
+      const folder = folderOf(p)
+      server[p.link] = {...p, folder}
+      try { await post('/api/saved', {link: p.link, folder}) } catch { continue }
+    }
+    forget(p.link)
+  }
+  saved = server
+  synced = account.id
+}
+// 화면을 켜 둔 채로도 다른 기기의 저장이 보이게 저장 글만 자주 확인한다.
+async function poll() {
+  if (!account.user || document.visibilityState === 'hidden') return
+  const before = JSON.stringify(saved)
+  await syncSaved()
+  // 바뀐 것이 없으면 다시 그리지 않아, 보던 화면이 깜빡이지 않는다.
+  if (JSON.stringify(saved) !== before) render()
+}
 
 document.querySelectorAll('[data-icon]').forEach(e => e.outerHTML = icon(e.dataset.icon))
 
@@ -108,7 +153,7 @@ function accountView(me) {
 // 탈퇴는 되돌릴 수 없으므로 지워지는 것을 보여주고 한 번 더 누르게 한다.
 function leaveView(me) {
   return `<p><b>정말 탈퇴할까요? 되돌릴 수 없어요.</b></p>
-    <p>내 서재, 남긴 의견과 답변, 로그인 연결, 이 브라우저에 저장한 글이 지워져요.</p>
+    <p>내 서재, 남긴 의견과 답변, 로그인 연결, 저장한 글이 지워져요.</p>
     ${me.blogs.length ? '<label class="choice"><input type="checkbox" id="leave-blogs">내 블로그도 모음에서 내리기</label><p>체크하지 않으면 블로그와 글은 모음에 남고, 내 계정과의 관계만 지워져요.</p>' : ''}
     <button class="solid wide" data-leave="do">탈퇴하기</button><button class="line wide" data-leave="cancel">취소</button>`
 }
@@ -122,9 +167,22 @@ function feedbackList(items, operator) {
       <textarea maxlength="1000" rows="3" placeholder="답변" aria-label="답변">${esc(i.reply)}</textarea><button class="line" data-feedback-answer="${i.id}">답변 저장</button>`
     : `${i.reply ? `<p class="text answer"><b>답변</b> ${esc(i.reply)}</p>` : ''}<button class="line" data-feedback-delete="${i.id}">삭제</button>`}</article>`).join('')
 }
-function keepSaved() {
-  try { localStorage[savedKey()] = JSON.stringify(saved) } catch {}
+// p가 있으면 저장하고 없으면 뺀다.
+function setSaved(link, p) {
+  const before = saved[link]
+  if (p) saved[link] = p
+  else delete saved[link]
   render()
+  if (account.user && !p) forget(link)
+  if (account.user) writes++, sending++
+  if (account.user) return post(p ? '/api/saved' : '/api/saved/delete', p ? {link, folder: p.folder} : {link}).catch(e => {
+    // 서버에 남기지 못하면 화면도 되돌려, 다른 기기와 다르게 보이지 않게 한다.
+    if (before) saved[link] = before
+    else delete saved[link]
+    $('#notice').textContent = e.message
+    render()
+  }).finally(() => sending--)
+  try { localStorage[savedKey()] = JSON.stringify(saved) } catch {}
 }
 // 분류를 고르고 있는 글.
 let filing = null
@@ -139,9 +197,8 @@ function openFolder(p) {
     .map(k => `<button type="button" class="${k === now ? 'solid' : 'line'} wide" data-file="${k}" aria-pressed="${k === now}">${folderNames[k]}</button>`).join('')
 }
 function file(name) {
-  saved[filing.link] = {...filing, folder: name}
   dialog.close()
-  keepSaved()
+  setSaved(filing.link, {...filing, folder: name})
 }
 function render() {
   const q = $('#query').value.trim().toLowerCase()
@@ -162,7 +219,7 @@ function render() {
   const empty = tab !== 'saved' && !data ? (failed ? '글을 불러오지 못했어요. 잠시 후 다시 열어 주세요.' : '불러오는 중…')
     : q ? '검색 결과가 없어요.'
     : tab === 'saved' && folder ? '이 분류에 저장한 글이 없어요.'
-    : tab === 'saved' ? '글 오른쪽의 저장 단추를 누르면 이 브라우저에 저장돼요.'
+    : tab === 'saved' ? '글 오른쪽의 저장 단추를 누르면 여기에 모여요.'
     : onShelf() ? '내 서재에 아직 글이 없어요. 전체 모음에서 블로그를 담거나 주소로 추가해 주세요.'
     : board ? board[2]
     : '아직 등록된 블로그가 없어요. 첫 블로그를 등록해 주세요.'
@@ -184,7 +241,8 @@ async function refresh() {
     const who = await fetch('/api/me').catch(() => ({}))
     if (who.ok) account = {user: null, providers: [], blogs: [], ...await who.json()}
     $('#account').hidden = !(account.user || account.providers.length)
-    loadSaved()
+    if (account.user) await syncSaved()
+    else loadSaved()
     $('#scope').hidden = !account.user
     // 의견은 내 블로그 창 안에 있으므로, 새 답변은 메뉴의 내 블로그에 알린다.
     $('#account').textContent = account.news ? '내 블로그 · 새 답변' : '내 블로그'
@@ -377,8 +435,7 @@ async function checkGone(link) {
   open('gone')
   $('#gone-message').textContent = `${title ? `‘${title}’ 글은` : '이 글은'} 원 블로그에서 삭제되었어요. BookMark에서도 삭제됩니다!`
   for (const view of [data, shelf]) if (view?.posts) view.posts = view.posts.filter(p => p.link !== link)
-  delete saved[link]
-  keepSaved()
+  setSaved(link)
 }
 function open(name) {
   $('#status').textContent = ''
@@ -583,8 +640,7 @@ document.addEventListener('click', e => {
   if (b.dataset.save !== undefined) {
     const p = current[b.dataset.save]
     if (!saved[p.link]) return openFolder(p)
-    delete saved[p.link]
-    keepSaved()
+    setSaved(p.link)
   }
   if (b.dataset.file) file(b.dataset.file)
   if (b.dataset.filter !== undefined) { folder = b.dataset.filter; render() }
@@ -604,6 +660,9 @@ document.addEventListener('auxclick', e => {
 })
 $('#query').addEventListener('input', render)
 render(); setInterval(refresh, 180000)
+setInterval(poll, 10000)
+// 다른 기기에서 저장한 글이 앱으로 돌아오면 바로 보이게 한다.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh() })
 // 로그인 상태를 받은 뒤에 내 블로그 창을 연다.
 refresh().then(() => {
   if (!location.search) return

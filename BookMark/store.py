@@ -16,7 +16,7 @@ import feeds
 HALF_HOUR = 1800
 # 글을 올릴 수 있는 메뉴. 빈 값은 책 글(피드에만 보임)이다.
 BOARDS = {'talk': '북토크', 'author': '작가만남', 'club': '독서모임', 'curation': '큐레이션', 'craft': '창작체험'}
-TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins')
+TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback', 'logins', 'saved')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blogs(
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, feed TEXT NOT NULL, home TEXT NOT NULL, name TEXT NOT NULL,
@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS feedback(
   status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL,
   replied BIGINT NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS logins(login TEXT PRIMARY KEY, owner TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS saved(
+  id BIGINT GENERATED ALWAYS AS IDENTITY, owner TEXT NOT NULL, post TEXT NOT NULL, link TEXT NOT NULL, name TEXT NOT NULL,
+  title TEXT NOT NULL, summary TEXT NOT NULL, published BIGINT, sponsored INTEGER NOT NULL, boards TEXT NOT NULL,
+  folder TEXT NOT NULL, PRIMARY KEY(owner, post));
 """
 SHOWN = 'posts.hidden=0 AND posts.off=0 AND posts.published IS NOT NULL'
 # 전체 모음과 RSS에 보이는 글
@@ -277,6 +281,9 @@ def link(login, who):
         db.execute('INSERT INTO logins VALUES(%s,%s) ON CONFLICT DO NOTHING', (old, who))
         db.execute('INSERT INTO shelf SELECT %s::text,blog FROM shelf WHERE owner=%s ON CONFLICT DO NOTHING', (who, old))
         db.execute('DELETE FROM shelf WHERE owner=%s', (old,))
+        # 양쪽에서 저장한 글은 지금 계정의 것을 남긴다.
+        db.execute('DELETE FROM saved WHERE owner=%s AND post IN (SELECT post FROM saved WHERE owner=%s)', (old, who))
+        db.execute('UPDATE saved SET owner=%s WHERE owner=%s', (who, old))
         db.execute('UPDATE blogs SET owner=%s WHERE owner=%s', (who, old))
         db.execute('UPDATE blogs SET registrant=%s WHERE registrant=%s', (who, old))
         db.execute('UPDATE feedback SET owner=%s WHERE owner=%s', (who, old))
@@ -393,6 +400,8 @@ def leave(who, remove_blogs):
     with connect() as db:
         lock(db)
         if remove_blogs:
+            for row in db.execute('SELECT id FROM blogs WHERE owner=%s', (who,)).fetchall():
+                unsave_blog(db, row['id'])
             db.execute('DELETE FROM blogs WHERE owner=%s', (who,))
         db.execute("UPDATE blogs SET owner='' WHERE owner=%s", (who,))
         db.execute("UPDATE blogs SET registrant='' WHERE registrant=%s", (who,))
@@ -400,6 +409,7 @@ def leave(who, remove_blogs):
         # 비공개 블로그는 담은 사람이 없으면 모을 이유가 없다.
         db.execute("DELETE FROM blogs WHERE status='private' AND NOT EXISTS(SELECT 1 FROM shelf WHERE blog=blogs.id)")
         db.execute('DELETE FROM feedback WHERE owner=%s', (who,))
+        db.execute('DELETE FROM saved WHERE owner=%s', (who,))
         db.execute('DELETE FROM logins WHERE owner=%s', (who,))
 
 
@@ -408,9 +418,15 @@ def owns(blog_id, who):
         return db.execute('SELECT 1 FROM blogs WHERE id=%s AND owner=%s', (blog_id, who)).fetchone() is not None
 
 
+def unsave_blog(db, blog_id):
+    """지우는 블로그의 글은 저장해 둔 것도 지운다."""
+    db.execute('DELETE FROM saved WHERE post IN (SELECT key FROM posts WHERE blog=%s)', (blog_id,))
+
+
 def remove(blog_id):
     """글쓴이가 스스로 내린다. 글과 클릭 기록도 함께 지워진다."""
     with connect() as db:
+        unsave_blog(db, blog_id)
         db.execute('DELETE FROM blogs WHERE id=%s', (blog_id,))
 
 
@@ -420,6 +436,7 @@ def block(blog_id):
         lock(db)
         db.execute('INSERT INTO blocks SELECT key,%s::text FROM blog_keys WHERE blog=%s ON CONFLICT DO NOTHING',
                    (today(), blog_id))
+        unsave_blog(db, blog_id)
         return db.execute('DELETE FROM blogs WHERE id=%s', (blog_id,)).rowcount > 0
 
 
@@ -495,6 +512,30 @@ def blogs(who=None):
         return [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
 
 
+def save(who, link, folder):
+    """저장한 글은 블로그가 서재에서 빠져도 남도록 그때의 내용을 옮겨 둔다. 모은 적이 없는 글이면 False."""
+    with connect() as db:
+        return db.execute('INSERT INTO saved(owner,post,link,name,title,summary,published,sponsored,boards,folder) '
+                   'SELECT %s::text,key,link,name,title,summary,published,sponsored,boards,%s::text '
+                   'FROM posts JOIN blogs ON blogs.id=blog WHERE key=%s '
+                   "AND (blogs.status='public' OR blogs.id IN (SELECT blog FROM shelf WHERE owner=%s)) "
+                   'ON CONFLICT(owner,post) DO UPDATE SET folder=excluded.folder',
+                   (who, folder, feeds.key(link), who)).rowcount > 0
+
+
+def saved(who):
+    """저장한 순서대로."""
+    with connect() as db:
+        rows = db.execute('SELECT link,title,summary,published,sponsored,name,boards,folder FROM saved '
+                          'WHERE owner=%s ORDER BY id', (who,))
+        return [{**r, 'boards': unpack(r['boards'])} for r in map(dict, rows)]
+
+
+def unsave(who, link):
+    with connect() as db:
+        db.execute('DELETE FROM saved WHERE owner=%s AND post=%s', (who, feeds.key(link)))
+
+
 def collected(link):
     """모은 글의 저장된 주소. 모은 적이 없으면 None."""
     with connect() as db:
@@ -506,6 +547,7 @@ def hide(link):
     """목록에서 뺀다. 다시 수집해도 돌아오지 않는다."""
     with connect() as db:
         db.execute('UPDATE posts SET hidden=1 WHERE key=%s', (feeds.key(link),))
+        db.execute('DELETE FROM saved WHERE post=%s', (feeds.key(link),))
 
 
 def click(link):
