@@ -13,3 +13,5 @@ test_link.py
 test_claim.py
 test_leave.py
 test_privacy.py
+test_block.py
+test_menu.py

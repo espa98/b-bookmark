@@ -37,5 +37,12 @@ class MyWindowTests(unittest.TestCase):
         self.assertIn('data-pop="feedback">의견 · 새 답변</button>', html)
 
 
+class DeployTests(unittest.TestCase):
+    def test_no_test_file_is_uploaded(self):
+        folder = STATIC.parent
+        ignored = (folder / '.vercelignore').read_text(encoding='utf-8').split()
+        self.assertEqual([p.name for p in folder.glob('test_*.py') if p.name not in ignored], [])
+
+
 if __name__ == '__main__':
     unittest.main()
