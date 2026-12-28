@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS blogs(
   mode TEXT NOT NULL CHECK(mode IN ('all','category','keyword')), terms TEXT NOT NULL,
   checked BIGINT NOT NULL, next_check BIGINT NOT NULL, fails INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '', etag TEXT NOT NULL DEFAULT '', modified TEXT NOT NULL DEFAULT '',
-  board TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT '');
+  board TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL DEFAULT '', registrant TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS blog_keys(
   key TEXT PRIMARY KEY, blog BIGINT NOT NULL REFERENCES blogs(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS posts(
@@ -117,6 +117,9 @@ def init():
         if not db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
                           "AND table_name='blogs' AND column_name='owner'").fetchone():
             db.execute("ALTER TABLE blogs ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+        if not db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                          "AND table_name='blogs' AND column_name='registrant'").fetchone():
+            db.execute("ALTER TABLE blogs ADD COLUMN registrant TEXT NOT NULL DEFAULT ''")
         # 예전 blogs는 private 상태를 받지 않는다.
         if not db.execute("SELECT 1 FROM pg_constraint WHERE conrelid='blogs'::regclass AND conname='blogs_status_check' "
                           "AND pg_get_constraintdef(oid) LIKE '%%private%%'", ()).fetchone():
@@ -210,6 +213,7 @@ def register(feed, mode, terms, board='', who=None):
             readers = [r['owner'] for r in db.execute('SELECT owner FROM shelf WHERE blog=%s', (found['id'],))]
             db.execute('DELETE FROM blogs WHERE id=%s', (found['id'],))
         blog = insert(db, feed, status, mode, terms, board, chosen)
+        db.execute('UPDATE blogs SET registrant=%s WHERE id=%s', (who or '', blog))
         for reader in [*readers, who]:
             if reader:
                 keep(db, reader, blog)
@@ -274,6 +278,7 @@ def link(login, who):
         db.execute('INSERT INTO shelf SELECT %s::text,blog FROM shelf WHERE owner=%s ON CONFLICT DO NOTHING', (who, old))
         db.execute('DELETE FROM shelf WHERE owner=%s', (old,))
         db.execute('UPDATE blogs SET owner=%s WHERE owner=%s', (who, old))
+        db.execute('UPDATE blogs SET registrant=%s WHERE registrant=%s', (who, old))
         db.execute('UPDATE feedback SET owner=%s WHERE owner=%s', (who, old))
 
 
@@ -375,6 +380,12 @@ def own(blog_id, who):
 def owned(who):
     with connect() as db:
         return db.execute('SELECT id,name,home,status FROM blogs WHERE owner=%s ORDER BY id', (who,)).fetchall()
+
+
+def unverified(who):
+    """who가 등록했지만 아직 주인이 확인되지 않은 블로그."""
+    with connect() as db:
+        return db.execute("SELECT id,name,home,status FROM blogs WHERE registrant=%s AND owner='' ORDER BY id", (who,)).fetchall()
 
 
 def owns(blog_id, who):

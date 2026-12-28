@@ -230,3 +230,29 @@ class LinkNoticeTests(unittest.TestCase):
 
     def test_connect_sentence_starts_on_its_own_line(self):
         self.assertIn('<br>내 블로그에서 다른 로그인을 연결할 수 있어요.', self.web.get(BASE + '/').text)
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node.js가 있어야 화면 코드를 시험합니다.')
+class MyBlogScreenTests(unittest.TestCase):
+    browse = base.ScreenTests.browse
+    view = LinkScreenTests.view
+    BLOGS = [dict(id=n, name=f'책방{n}', home='https://a.kr', status='public') for n in (7, 8)]
+
+    def mine(self):
+        return self.view(dict(user='google', providers=['google'], blogs=self.BLOGS))
+
+    def test_add_button_sits_beside_menu_edit_once(self):
+        html = self.mine()
+        self.assertEqual(html.count('data-pop="add"'), 1)
+        self.assertRegex(html, r'data-pop="add">블로그 추가</button><button[^>]*data-mine-edit="7"')
+
+    def test_blog_buttons_are_on_the_right(self):
+        html = self.mine()
+        # 줄마다 첫 단추가 남은 자리를 왼쪽에 두어 단추 묶음이 오른쪽에 붙는다.
+        self.assertIn('class="line push" data-pop="add"', html)
+        self.assertIn('class="line push" data-mine-edit="8"', html)
+        self.assertIn('class="line" data-mine-edit="7"', html)
+
+    def test_close_button_of_my_blog_window_has_a_border(self):
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'dialog:has\(#account-body\) \.close\{[^}]*border:1px solid')

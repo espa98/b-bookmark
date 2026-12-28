@@ -232,7 +232,7 @@ setTimeout(() => { form.onsubmit({preventDefault() {}}); setTimeout(() => consol
         html = self.browse("""
 console.log(JSON.stringify(page.accountView({user: 'google', providers: ['google'], blogs: []})))
 """)
-        self.assertRegex(html, r'<button[^>]*type="button"[^>]*data-pop="add"[^>]*>블로그 등록</button>')
+        self.assertRegex(html, r'<button[^>]*type="button"[^>]*data-pop="add"[^>]*>블로그 추가</button>')
 
     def test_logout_button(self):
         sent = self.browse("""

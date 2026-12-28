@@ -310,6 +310,7 @@ def create_app():
         return {'user': login and login.split(':')[0], 'id': uid, 'providers': auth.configured(),
                 'pending': waiting and {'provider': waiting.split(':')[0], **store.holdings(waiting)},
                 'blogs': store.owned(who) if who else [],
+                'unverified': store.unverified(who) if who else [],
                 'logins': [{'id': hidden(i), 'provider': i.split(':')[0], 'main': i == who} for i in logins],
                 'news': bool(who) and store.news(who)}
 
@@ -372,6 +373,13 @@ def create_app():
         if not blog or blog['status'] == 'private':
             raise feeds.FeedError('아직 등록하지 않은 블로그예요. 먼저 블로그를 등록해 주세요.')
         return {'id': blog['id'], 'name': blog['name'], 'phrase': auth.phrase(user_key, who, blog['id'])}
+
+    @app.post('/api/my/{blog_id:int}/claim', dependencies=[Depends(body)])
+    def claim_listed(blog_id: int, request: Request, who: str = Depends(member)):
+        allow_claim(request)
+        if not (blog := next((b for b in store.unverified(who) if b['id'] == blog_id), None)):
+            raise HTTPException(403)
+        return {'id': blog_id, 'name': blog['name'], 'phrase': auth.phrase(user_key, who, blog_id)}
 
     @app.post('/api/my/{blog_id:int}/verify', dependencies=[Depends(body)])
     def verify(blog_id: int, request: Request, who: str = Depends(member)):

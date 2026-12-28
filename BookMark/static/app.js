@@ -83,9 +83,11 @@ function accountView(me) {
     <p>여럿이 쓰는 PC라면 내 계정이 맞는지 꼭 확인해 주세요.</p>
     <button class="solid wide" data-link="confirm">연결하기</button><button class="line" data-link="cancel">취소</button>`
   }
+  const add = '<button type="button" class="line" data-pop="add">블로그 추가</button>'
   if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
-    ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
-    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p><p>아직 등록하지 않았다면 먼저 등록해 주세요. <button type="button" class="line" data-pop="add">블로그 등록</button></p><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
+    ${me.blogs.map((b, n) => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}${n ? '' : add.replace('"line"', '"line push"')}<button class="${n ? 'line push' : 'line'}" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
+    ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}
+    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : `<p>아직 등록하지 않았다면 먼저 등록해 주세요. ${add}</p>`}<label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     ${connectView(me)}
     <button class="line" id="user-logout">로그아웃</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
@@ -269,6 +271,23 @@ async function changeLink(url, body, button) {
   button.disabled = true
   try { await post(url, body); await refresh(); openAccount() }
   catch (e) { $('#status').textContent = e.message; button.disabled = false }
+}
+// 목록의 블로그는 주소를 넣지 않고 확인한다. 첫 번째는 문구를 받고, 두 번째는 글을 확인한다.
+async function claimListed(id, button) {
+  button.disabled = true
+  $('#status').textContent = ''
+  try {
+    if (!button.dataset.ready) {
+      const found = await post(`/api/my/${id}/claim`, {})
+      $(`#claim-${id}`).textContent = `${found.name}에 '${found.phrase}'를 제목이나 첫 줄에 넣은 글을 발행한 뒤 확인을 눌러 주세요. 확인되면 그 글은 지워도 돼요.`
+      button.dataset.ready = '1'
+      button.textContent = '글을 올렸어요. 확인'
+    } else {
+      await post(`/api/my/${id}/verify`, {})
+      await refresh(); openAccount()
+    }
+  } catch (e) { $('#status').textContent = e.message }
+  button.disabled = false
 }
 async function removeMine(id, button) {
   // 되돌릴 수 없으므로 한 번 더 눌러야 지운다.
@@ -464,6 +483,7 @@ document.addEventListener('click', e => {
   if (b.dataset.approve) approve(b.dataset.approve, b)
   if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
   if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
+  if (b.dataset.claim) claimListed(b.dataset.claim, b)
   if (b.dataset.link) changeLink(b.dataset.link === 'confirm' ? '/api/link' : '/api/link/cancel', {}, b)
   if (b.dataset.unlink) changeLink('/api/unlink', {id: b.dataset.unlink}, b)
   if (b.dataset.feedbackDelete) removeFeedback(b.dataset.feedbackDelete, b)
