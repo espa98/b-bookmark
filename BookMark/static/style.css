@@ -171,6 +171,12 @@ footer button{margin-left:10px;text-decoration:underline;font-size:13px}
 .gate .fine{font-size:13px;color:var(--quiet);line-height:1.7}
 #scope{margin-bottom:8px}
 #scope .on{background:var(--green);border-color:var(--green);color:#fff}
+#feedback-form textarea,.note textarea{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;font:inherit;border:1px solid #ced6c8;border-radius:9px;resize:vertical}
+#feedback-form label{white-space:nowrap}
+.note{border-top:1px solid #e6e6dd;padding:12px 0}
+.note .meta{gap:8px}
+.note .text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.note .answer{background:#f6f2e6;border-radius:9px;padding:10px}
 :is(#account-body,.gate) .login{display:block;margin:10px 0;padding:12px;border-radius:9px;text-align:center;font-weight:bold;border:1px solid #ced6c8}
 :is(#account-body,.gate) .login.kakao{background:#fee500;border-color:#fee500;color:#191919}
 :is(#account-body,.gate) .login.naver{background:#03c75a;border-color:#03c75a;color:#fff}

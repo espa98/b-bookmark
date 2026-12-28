@@ -279,7 +279,8 @@ def create_app():
         # 브라우저가 사용자를 구분하는 값. 회원 번호는 그대로 보내지 않는다.
         uid = who and hashlib.sha256(who.encode()).hexdigest()[:16]
         return {'user': who and who.split(':')[0], 'id': uid, 'providers': auth.configured(),
-                'blogs': store.owned(who) if who else []}
+                'blogs': store.owned(who) if who else [],
+                'news': bool(who) and store.news(who)}
 
     def reader(request: Request):
         # 로그인할 수 있는 곳이 하나도 없으면(내 PC에서 시험할 때) 누구나 쓴다.
@@ -347,6 +348,45 @@ def create_app():
     @app.post('/api/shelf/{blog_id:int}/delete', dependencies=[Depends(body)])
     def shelf_drop(blog_id: int, who: str = Depends(member)):
         store.drop(who, blog_id)
+        return Response(status_code=204)
+
+    @app.api_route('/api/feedback', methods=read_only)
+    def feedback(who: str = Depends(member)):
+        return {'items': store.my_feedback(who)}
+
+    @app.post('/api/feedback')
+    def feedback_write(who: str = Depends(member), data: dict = Depends(body)):
+        kind, text = data.get('kind'), data.get('body')
+        text = text.strip() if isinstance(text, str) else ''
+        if kind not in ('request', 'bug', 'etc') or not 0 < len(text) <= 1000:
+            raise feeds.FeedError('종류를 고르고 내용을 1,000자 안으로 적어 주세요.')
+        if not store.allow('feedback', who, 10, 86400):
+            raise feeds.FeedError('하루에 남길 수 있는 횟수를 넘었어요. 내일 다시 남겨 주세요.')
+        store.write_feedback(who, kind, text)
+        return Response(status_code=204)
+
+    @app.post('/api/feedback/{number:int}/delete', dependencies=[Depends(body)])
+    def feedback_delete(number: int, who: str = Depends(member)):
+        store.delete_feedback(who, number)
+        return Response(status_code=204)
+
+    @app.api_route('/api/manage/feedback', methods=read_only, dependencies=[Depends(operator)])
+    def manage_feedback():
+        return {'items': store.all_feedback()}
+
+    @app.post('/api/manage/feedback/{number:int}', dependencies=[Depends(operator)])
+    def manage_answer(number: int, data: dict = Depends(body)):
+        status, reply = data.get('status'), data.get('reply')
+        reply = reply.strip() if isinstance(reply, str) else None
+        if status not in ('new', 'reviewing', 'done', 'hold') or reply is None or len(reply) > 1000:
+            raise feeds.FeedError('상태를 고르고 답변은 1,000자 안으로 적어 주세요.')
+        if not store.answer_feedback(number, status, reply):
+            raise HTTPException(404)
+        return Response(status_code=204)
+
+    @app.post('/api/feedback/seen', dependencies=[Depends(body)])
+    def feedback_seen(who: str = Depends(member)):
+        store.saw(who)
         return Response(status_code=204)
 
     @app.api_route('/rss.xml', methods=read_only)

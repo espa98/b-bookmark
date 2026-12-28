@@ -16,7 +16,7 @@ import feeds
 HALF_HOUR = 1800
 # 글을 올릴 수 있는 메뉴. 빈 값은 책 글(피드에만 보임)이다.
 BOARDS = {'talk': '북토크', 'author': '작가만남', 'club': '독서모임', 'curation': '큐레이션', 'craft': '창작체험'}
-TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf')
+TABLES = ('blogs', 'blog_keys', 'posts', 'clicks', 'blocks', 'hits', 'shelf', 'feedback')
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blogs(
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, feed TEXT NOT NULL, home TEXT NOT NULL, name TEXT NOT NULL,
@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS hits(who TEXT NOT NULL, expires DOUBLE PRECISION NOT 
 CREATE INDEX IF NOT EXISTS hits_who ON hits(who, expires);
 CREATE TABLE IF NOT EXISTS shelf(
   owner TEXT NOT NULL, blog BIGINT NOT NULL REFERENCES blogs(id) ON DELETE CASCADE, PRIMARY KEY(owner, blog));
+CREATE TABLE IF NOT EXISTS feedback(
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL,
+  replied BIGINT NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 1);
 """
 SHOWN = 'posts.hidden=0 AND posts.off=0 AND posts.published IS NOT NULL'
 # 전체 모음과 RSS에 보이는 글
@@ -249,6 +253,47 @@ def drop(who, blog_id):
         # 비공개 블로그는 담은 사람이 없으면 모을 이유가 없다.
         db.execute("DELETE FROM blogs WHERE id=%s AND status='private' AND NOT EXISTS(SELECT 1 FROM shelf WHERE blog=blogs.id)",
                    (blog_id,))
+
+
+def write_feedback(who, kind, body):
+    with connect() as db:
+        db.execute('INSERT INTO feedback(owner,kind,body,created) VALUES(%s,%s,%s,%s)', (who, kind, body, int(time.time())))
+
+
+def my_feedback(who):
+    with connect() as db:
+        return db.execute('SELECT id,kind,body,status,reply,created FROM feedback WHERE owner=%s ORDER BY id DESC',
+                          (who,)).fetchall()
+
+
+def delete_feedback(who, number):
+    with connect() as db:
+        db.execute('DELETE FROM feedback WHERE id=%s AND owner=%s', (number, who))
+
+
+def all_feedback():
+    """답을 기다리는 것부터. 누가 썼는지는 로그인한 곳만 알려준다."""
+    with connect() as db:
+        rows = db.execute("SELECT id,kind,body,status,reply,created,split_part(owner,':',1) AS from FROM feedback "
+                          "ORDER BY reply<>'', id DESC LIMIT 200")
+        return rows.fetchall()
+
+
+def answer_feedback(number, status, reply):
+    """답글이 새로 달리거나 상태가 바뀌면 작성자에게 새 소식으로 알린다. 없는 의견이면 False."""
+    with connect() as db:
+        return db.execute('UPDATE feedback SET status=%s,reply=%s,replied=%s,seen=0 WHERE id=%s',
+                          (status, reply, int(time.time()), number)).rowcount > 0
+
+
+def news(who):
+    with connect() as db:
+        return db.execute('SELECT 1 FROM feedback WHERE owner=%s AND seen=0 LIMIT 1', (who,)).fetchone() is not None
+
+
+def saw(who):
+    with connect() as db:
+        db.execute('UPDATE feedback SET seen=1 WHERE owner=%s', (who,))
 
 
 def managed():

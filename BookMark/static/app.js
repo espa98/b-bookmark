@@ -64,6 +64,16 @@ function accountView(me) {
     <button class="line" id="user-logout">로그아웃</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
 }
+const kinds = {request: '요청', bug: '오류', etc: '기타'}
+const states = {new: '접수', reviewing: '검토 중', done: '반영', hold: '보류'}
+// 작성자에게는 답변과 삭제를, 운영자에게는 답변 칸을 보여준다.
+function feedbackList(items, operator) {
+  return items.map(i => `<article class="note"><p class="meta"><span class="tag">${kinds[i.kind]}</span><span class="tag">${states[i.status]}</span><small>${date(i.created)}${operator ? ` · ${providers[i.from]}` : ''}</small></p>
+    <p class="text">${esc(i.body)}</p>${operator
+    ? `<select aria-label="처리 상태">${Object.entries(states).map(([k, n]) => `<option value="${k}"${k === i.status ? ' selected' : ''}>${n}</option>`).join('')}</select>
+      <textarea maxlength="1000" rows="3" placeholder="답변" aria-label="답변">${esc(i.reply)}</textarea><button class="line" data-feedback-answer="${i.id}">답변 저장</button>`
+    : `${i.reply ? `<p class="text answer"><b>답변</b> ${esc(i.reply)}</p>` : ''}<button class="line" data-feedback-delete="${i.id}">삭제</button>`}</article>`).join('')
+}
 function render() {
   const q = $('#query').value.trim().toLowerCase()
   document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('on', e.dataset.tab === tab))
@@ -103,6 +113,8 @@ async function refresh() {
     $('#account').hidden = !(account.user || account.providers.length)
     loadSaved()
     $('#scope').hidden = !account.user
+    $('#feedback-menu').hidden = !account.user
+    $('#feedback-menu').textContent = account.news ? '의견 · 새 답변' : '의견'
     if (account.user) {
       const kept = await fetch('/api/shelf')
       if (kept.ok) shelf = await kept.json()
@@ -174,6 +186,57 @@ function openShelfAdd() {
       scope = 'mine'; await refresh()
     })
   }
+}
+async function showFeedback() {
+  const load = async url => {
+    const r = await fetch(url)
+    if (!r.ok) throw Error('의견을 불러오지 못했어요.')
+    return (await r.json()).items
+  }
+  try {
+    $('#feedback-list').innerHTML = feedbackList(await load('/api/feedback')) || '<p class="empty">아직 남긴 의견이 없어요.</p>'
+    // manage는 운영자에게만 있다.
+    $('#feedback-operator').hidden = !manage
+    if (!manage) return
+    const all = await load('/api/manage/feedback')
+    $('#feedback-operator h3').textContent = `받은 의견 · 답변 전 ${all.filter(i => !i.reply).length}건`
+    $('#feedback-all').innerHTML = feedbackList(all, true)
+  } catch (e) { $('#status').textContent = e.message }
+}
+async function removeFeedback(id, button) {
+  // 되돌릴 수 없으므로 한 번 더 눌러야 지운다.
+  if (!button.dataset.sure) {
+    button.dataset.sure = '1'
+    return button.textContent = '정말 지울까요?'
+  }
+  button.disabled = true
+  try { await post(`/api/feedback/${id}/delete`, {}); await showFeedback() }
+  catch (e) { $('#status').textContent = e.message; button.disabled = false }
+}
+async function answerFeedback(id, button) {
+  const note = button.closest('.note')
+  button.disabled = true
+  try {
+    await post(`/api/manage/feedback/${id}`, {status: note.querySelector('select').value, reply: note.querySelector('textarea').value})
+    await showFeedback()
+  } catch (e) { $('#status').textContent = e.message; button.disabled = false }
+}
+async function openFeedback() {
+  open('feedback')
+  const form = $('#feedback-form')
+  form.onsubmit = e => {
+    e.preventDefault()
+    submit(form, '보내는 중…', async () => {
+      await post('/api/feedback', {kind: form.kind.value, body: form.body.value})
+      form.reset()
+      await showFeedback()
+    })
+  }
+  await showFeedback()
+  if (!account.news) return
+  try { await post('/api/feedback/seen', {}) } catch { return }
+  account.news = false
+  $('#feedback-menu').textContent = '의견'
 }
 async function removeMine(id, button) {
   // 되돌릴 수 없으므로 한 번 더 눌러야 지운다.
@@ -367,6 +430,8 @@ document.addEventListener('click', e => {
   if (b.dataset.approve) approve(b.dataset.approve, b)
   if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
   if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
+  if (b.dataset.feedbackDelete) removeFeedback(b.dataset.feedbackDelete, b)
+  if (b.dataset.feedbackAnswer) answerFeedback(b.dataset.feedbackAnswer, b)
   if (b.dataset.scope) { scope = b.dataset.scope; render() }
   if (b.dataset.keep) change(`/api/shelf/${b.dataset.keep}`, b)
   if (b.dataset.drop) change(`/api/shelf/${b.dataset.drop}/delete`, b)
@@ -383,6 +448,7 @@ document.addEventListener('click', e => {
   if (b.dataset.pop === 'rss') openRss()
   else if (b.dataset.pop === 'add') openAdd(b.textContent.trim())
   else if (b.dataset.pop === 'shelf-add') openShelfAdd()
+  else if (b.dataset.pop === 'feedback') openFeedback()
   else if (b.dataset.pop) open(b.dataset.pop)
 })
 document.addEventListener('auxclick', e => {
