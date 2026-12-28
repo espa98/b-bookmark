@@ -224,3 +224,9 @@ class LinkNoticeTests(unittest.TestCase):
 
     def test_about_link_on_login_page_is_bold(self):
         self.assertIn('<b>BookMark 소개</b>', self.web.get(BASE + '/').text)
+
+    def test_cookie_sentence_starts_on_its_own_line(self):
+        self.assertIn('<br>쿠키는 로그인에만 써요.<br>', self.web.get(BASE + '/').text)
+
+    def test_connect_sentence_starts_on_its_own_line(self):
+        self.assertIn('<br>내 블로그에서 다른 로그인을 연결할 수 있어요.', self.web.get(BASE + '/').text)
