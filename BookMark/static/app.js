@@ -85,9 +85,9 @@ function accountView(me) {
   }
   const add = '<button type="button" class="line" data-pop="add">블로그 추가</button>'
   if (me.user) return `<p>${providers[me.user]} 계정으로 로그인했어요.</p>
-    ${me.blogs.map((b, n) => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}${n ? '' : add.replace('"line"', '"line push"')}<button class="${n ? 'line push' : 'line'}" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
+    ${me.blogs.map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${b.status === 'pending' ? '<small>확인 대기</small>' : ''}<button class="line push" data-mine-edit="${b.id}">메뉴 수정</button><button class="line" data-mine-delete="${b.id}">내리기</button></div>`).join('')}
     ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}
-    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : `<p>아직 등록하지 않았다면 먼저 등록해 주세요. ${add}</p>`}<label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
+    <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : '<p>아직 등록하지 않았다면 먼저 등록해 주세요.</p>'}<div class="address"><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label>${add}</div><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     ${connectView(me)}
     <button class="line" id="user-logout">로그아웃</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')

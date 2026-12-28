@@ -241,18 +241,22 @@ class MyBlogScreenTests(unittest.TestCase):
     def mine(self):
         return self.view(dict(user='google', providers=['google'], blogs=self.BLOGS))
 
-    def test_add_button_sits_beside_menu_edit_once(self):
+    def test_add_button_sits_right_of_the_address_input_once(self):
         html = self.mine()
         self.assertEqual(html.count('data-pop="add"'), 1)
-        self.assertRegex(html, r'data-pop="add">블로그 추가</button><button[^>]*data-mine-edit="7"')
+        self.assertRegex(html, r'<div class="address"><label><input name="url"[^>]*></label>'
+                               r'<button type="button" class="line" data-pop="add">블로그 추가</button></div>')
 
     def test_blog_buttons_are_on_the_right(self):
         html = self.mine()
         # 줄마다 첫 단추가 남은 자리를 왼쪽에 두어 단추 묶음이 오른쪽에 붙는다.
-        self.assertIn('class="line push" data-pop="add"', html)
-        self.assertIn('class="line push" data-mine-edit="8"', html)
-        self.assertIn('class="line" data-mine-edit="7"', html)
+        for blog in (7, 8):
+            self.assertIn(f'class="line push" data-mine-edit="{blog}"', html)
 
     def test_close_button_of_my_blog_window_has_a_border(self):
         css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
         self.assertRegex(css, r'dialog:has\(#account-body\) \.close\{[^}]*border:1px solid')
+
+    def test_address_input_and_add_button_share_a_row(self):
+        css = (Path(__file__).parent / 'static' / 'style.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.address\{[^}]*display:flex')
