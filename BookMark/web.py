@@ -547,6 +547,11 @@ def create_app():
         store.approve(blog_id)
         return Response(status_code=204)
 
+    @app.post('/api/manage/{blog_id:int}/block', dependencies=[Depends(managed_blog), Depends(body)])
+    def manage_block(blog_id: int):
+        store.block(blog_id)
+        return Response(status_code=204)
+
     @app.post('/api/manage/{blog_id:int}')
     def manage_save(blog_id: int, blog: dict = Depends(managed_blog), data: dict = Depends(body)):
         mode, terms, board = rule(data)

@@ -44,11 +44,8 @@ def run(command, target=None):
         elif command in ('hide', 'unhide') and target:
             one('UPDATE posts SET hidden=%s WHERE key=%s', int(command == 'hide'), feeds.key(target))
         elif command == 'block' and target:
-            store.lock(db)
-            blog = number()
-            db.execute('INSERT INTO blocks SELECT key,%s::text FROM blog_keys WHERE blog=%s ON CONFLICT DO NOTHING',
-                       (store.today(), blog))
-            one('DELETE FROM blogs WHERE id=%s', blog)
+            if not store.block(number()):
+                missing()
         elif command == 'blocks':
             for b in db.execute('SELECT * FROM blocks ORDER BY day, key'):
                 print(b['day'], b['key'])

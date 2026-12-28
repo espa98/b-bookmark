@@ -414,6 +414,15 @@ def remove(blog_id):
         db.execute('DELETE FROM blogs WHERE id=%s', (blog_id,))
 
 
+def block(blog_id):
+    """블로그와 글 정보를 지우고 다시 등록하지 못하게 막는다. 없는 블로그면 False."""
+    with connect() as db:
+        lock(db)
+        db.execute('INSERT INTO blocks SELECT key,%s::text FROM blog_keys WHERE blog=%s ON CONFLICT DO NOTHING',
+                   (today(), blog_id))
+        return db.execute('DELETE FROM blogs WHERE id=%s', (blog_id,)).rowcount > 0
+
+
 def approve(blog_id):
     """확인을 기다리던 블로그를 공개한다."""
     with connect() as db:

@@ -63,7 +63,7 @@ function keepButton(b) {
     ? `<button class="line" data-drop="${b.id}">서재에서 빼기</button>` : `<button class="solid" data-keep="${b.id}">서재에 담기</button>`
 }
 function blogRow(b) {
-  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id && b.status ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.status && b.status !== 'public' ? '' : keepButton(b)}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>${waitingList(b.waiting || [])}` : ''}</article>`
+  return `<article class="row blog"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b></a>${menuTags(b.boards)}<span class="meta"><small>${b.total}편${b.latest ? ` · 최근 글 ${date(b.latest)}` : ''}${b.status === 'pending' ? ' · 확인 대기' : ''}</small></span>${b.id && b.status ? `<button class="line" data-edit="${b.id}">메뉴 수정</button>` : ''}${b.status && b.status !== 'public' ? '' : keepButton(b)}${b.id && b.status === 'pending' ? `<button class="solid" data-approve="${b.id}">승인</button>` : ''}${b.id && b.status ? `<button class="line" data-block="${b.id}">${b.status === 'pending' ? '거절·차단' : '차단'}</button>` : ''}${b.id && b.status === 'pending' ? waitingList(b.waiting || []) : ''}</article>`
 }
 const providers = {google: '구글', kakao: '카카오', naver: '네이버'}
 // 로그인 창의 내용. 로그인 전에는 쓸 수 있는 로그인 단추만 보여준다.
@@ -96,7 +96,7 @@ function accountView(me) {
     ${(me.unverified || []).map(b => `<div class="mine"><a target="_blank" rel="noopener" href="${esc(b.home)}"><b>${esc(b.name)}</b> (${esc(b.home)})</a><small>확인 전</small><button class="line push" data-claim="${b.id}">주인 확인</button></div><p id="claim-${b.id}" role="status"></p>`).join('')}
     <form id="claim"><p>등록한 블로그의 주인임을 확인하면 여기서 관리할 수 있어요.</p>${me.blogs.length ? '' : '<p>아직 등록하지 않았다면 먼저 등록해 주세요.</p>'}<div class="address"><label><input name="url" required maxlength="2048" placeholder="내 블로그 주소" aria-label="내 블로그 주소"></label>${add}</div><p id="phrase" role="status"></p><button class="solid wide">확인 문구 받기</button></form>
     ${connectView(me)}
-    <button class="line wide" id="user-logout">로그아웃</button>
+    <div class="pair"><button class="line wide" id="user-logout">로그아웃</button><button type="button" class="line wide" data-pop="feedback">${me.news ? '의견 · 새 답변' : '의견'}</button></div>
     <button type="button" class="leave" data-leave="ask">회원 탈퇴</button>`
   return me.providers.map(p => `<a class="login ${p}" href="/login/${p}">${providers[p]}로 로그인</a>`).join('')
 }
@@ -156,8 +156,8 @@ async function refresh() {
     $('#account').hidden = !(account.user || account.providers.length)
     loadSaved()
     $('#scope').hidden = !account.user
-    $('#feedback-menu').hidden = !account.user
-    $('#feedback-menu').textContent = account.news ? '의견 · 새 답변' : '의견'
+    // 의견은 내 블로그 창 안에 있으므로, 새 답변은 메뉴의 내 블로그에 알린다.
+    $('#account').textContent = account.news ? '내 블로그 · 새 답변' : '내 블로그'
     if (account.user) {
       const kept = await fetch('/api/shelf')
       if (kept.ok) shelf = await kept.json()
@@ -279,7 +279,7 @@ async function openFeedback() {
   if (!account.news) return
   try { await post('/api/feedback/seen', {}) } catch { return }
   account.news = false
-  $('#feedback-menu').textContent = '의견'
+  $('#account').textContent = '내 블로그'
 }
 // 연결하기, 취소, 연결 해제. 끝나면 로그인 창을 다시 그린다.
 async function changeLink(url, body, button) {
@@ -398,6 +398,20 @@ async function approve(id, button) {
   } catch (e) { $('#notice').textContent = e.message }
   button.disabled = false; button.textContent = '승인'
 }
+async function block(id, button) {
+  // 되돌릴 수 없으므로 한 번 더 눌러야 차단한다.
+  if (!button.dataset.sure) {
+    button.dataset.sure = '1'
+    return button.textContent = '정말 차단할까요? 모은 글이 지워져요'
+  }
+  button.disabled = true
+  $('#notice').textContent = ''
+  try {
+    await post(`/api/manage/${id}/block`, {})
+    $('#notice').textContent = '블로그를 차단했어요. 다시 등록되지 않아요.'
+    await refresh()
+  } catch (e) { $('#notice').textContent = e.message; button.disabled = false }
+}
 function openPick(found, board, editing, base) {
   open('pick')
   const form = $('#register')
@@ -506,6 +520,7 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) dialog.close()
   if (b.dataset.edit) openEdit(b.dataset.edit, b)
   if (b.dataset.approve) approve(b.dataset.approve, b)
+  if (b.dataset.block) block(b.dataset.block, b)
   if (b.dataset.mineEdit) openEdit(b.dataset.mineEdit, b, '/api/my')
   if (b.dataset.mineDelete) removeMine(b.dataset.mineDelete, b)
   if (b.dataset.claim) claimListed(b.dataset.claim, b)

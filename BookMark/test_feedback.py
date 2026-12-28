@@ -114,7 +114,7 @@ console.log(JSON.stringify(page.feedbackList([
 const menu = {}, mineBox = {}, allBox = {}, allSection = {}
 const form = {kind: {value: 'bug'}, body: {value: '안 열려요'}, isConnected: true, reset() {}, querySelector: () => ({textContent: ''})}
 const outer = page.document.querySelector
-page.document.querySelector = s => ({'#feedback-menu': menu, '#feedback-list': mineBox, '#feedback-all': allBox,
+page.document.querySelector = s => ({'#account': menu, '#feedback-list': mineBox, '#feedback-all': allBox,
   '#feedback-operator': allSection, '#feedback-form': form})[s] || outer(s)
 answers['/api/me'].news = true
 answers['/api/feedback'] = {items: [{id: 4, kind: 'bug', body: '내 의견', status: 'new', reply: '', created: 1}]}
@@ -125,13 +125,13 @@ const wait = () => new Promise(r => setTimeout(r, 30))
         before, after, posted = self.browse(self.PAGE + """
 ;(async () => {
   await page.refresh()
-  const before = [menu.hidden, menu.textContent]
+  const before = [!!menu.hidden, menu.textContent]
   press({pop: 'feedback'}); await wait()
   console.log(JSON.stringify([before, [mineBox.innerHTML.includes('내 의견'), menu.textContent], sent]))
 })()
 """)
-        self.assertEqual(before, [False, '의견 · 새 답변'])
-        self.assertEqual(after, [True, '의견'])
+        self.assertEqual(before, [False, '내 블로그 · 새 답변'])
+        self.assertEqual(after, [True, '내 블로그'])
         self.assertEqual(posted, [['/api/feedback/seen', '{}']])
 
     def test_sending_deleting_and_answering(self):
@@ -156,7 +156,8 @@ const click = b => handlers.click({target: {closest: s => s === 'button' ? b : n
 
     def test_page_has_the_feedback_menu_window_and_notice(self):
         html = (Path(__file__).parent / 'static' / 'index.html').read_text(encoding='utf-8')
-        for part in ('id="feedback-menu" data-pop="feedback" hidden', '<template id="feedback">', 'id="feedback-form"',
+        self.assertNotIn('data-pop="feedback"', html)
+        for part in ('<template id="feedback">', 'id="feedback-form"',
                      'maxlength="1000"', 'id="feedback-list"', 'id="feedback-operator" hidden', 'id="feedback-all"'):
             self.assertIn(part, html)
         notice = html.split('<template id="privacy">')[1].split('</template>')[0]
